@@ -576,6 +576,7 @@ class _PaymentFormState extends State<_PaymentForm> {
   final _ref = TextEditingController();
   final _note = TextEditingController();
   String _mode = 'CASH';
+  String? _accountId;
   bool _credit = false;
   String? _noteId;
   List<PurchaseReturnDto> _notes = const [];
@@ -635,6 +636,8 @@ class _PaymentFormState extends State<_PaymentForm> {
     final n = Validators.text(_note.text, label: 'Note', max: 200);
     if (n != null) local['note'] = pgt(n);
     if (_credit && _noteId == null) local['debitNoteId'] = gt('Choose a debit note');
+    final acc = _credit ? null : BankAccountPick.check(_mode, _accountId);
+    if (acc != null) local['moneyAccountId'] = acc;
     if (local.isNotEmpty) {
       setState(() => _err = local);
       return;
@@ -649,6 +652,7 @@ class _PaymentFormState extends State<_PaymentForm> {
         'mode': _credit ? 'CREDIT_NOTE' : _mode,
         if (_credit) 'debitNoteId': _noteId,
         if (!_credit && _ref.text.trim().isNotEmpty) 'reference': _ref.text.trim(),
+        if (!_credit && isBankMode(_mode) && _accountId != null) 'moneyAccountId': _accountId,
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       };
       final p = await PurchaseStore.instance.api.pay(widget.p.id, body, _key);
@@ -687,7 +691,7 @@ class _PaymentFormState extends State<_PaymentForm> {
   }
 
   static bool _shown(String k) =>
-      const {'amountPaise', 'reference', 'note', 'mode', 'debitNoteId', '_'}.contains(k);
+      const {'amountPaise', 'reference', 'note', 'mode', 'debitNoteId', 'moneyAccountId', '_'}.contains(k);
 
   @override
   Widget build(BuildContext context) {
@@ -751,20 +755,20 @@ class _PaymentFormState extends State<_PaymentForm> {
         Text(gt('Paid by'), style: pHead),
         const SizedBox(height: 6),
         PChoice<String>(
-          options: const [
-            ('CASH', 'Cash'),
-            ('UPI', 'UPI'),
-            ('CARD', 'Card'),
-            ('BANK', 'Bank'),
-            ('CHEQUE', 'Cheque'),
-          ],
+          options: kPayModes,
           value: _mode,
           onChanged: (v) => setState(() => _mode = v),
         ),
         if (_fe(_err, 'mode') != null) PNote(_fe(_err, 'mode')!, error: true),
+        if (isBankMode(_mode))
+          BankAccountPick(
+            value: _accountId,
+            onChanged: (v) => setState(() => _accountId = v),
+            error: _fe(_err, 'moneyAccountId'),
+          ),
         const SizedBox(height: 10),
         AppField(
-            label: 'Reference (UTR / cheque no., optional)',
+            label: refLabelFor(_mode),
             controller: _ref,
             maxLength: 80,
             error: _fe(_err, 'reference')),

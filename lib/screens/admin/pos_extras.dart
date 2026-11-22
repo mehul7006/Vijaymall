@@ -10,6 +10,7 @@ import '../../data/api/api_service.dart';
 import '../../data/api/dto.dart';
 import '../../data/api/pos_api.dart' show PosApi;
 import '../../data/api/pos_dto.dart';
+import '../../data/local_store.dart';
 import '../../data/print_text.dart';
 import '../../data/validators.dart';
 import '../../provider/state_scope.dart';
@@ -23,6 +24,7 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
+import 'pos_day_close.dart' show OpeningCashForm, showDayCloseReport;
 
 String _rs(int paise) {
   final a = paise.abs();
@@ -224,8 +226,12 @@ class PosReceiptBox extends StatefulWidget {
   State<PosReceiptBox> createState() => _PosReceiptBoxState();
 }
 
+/// The paper the cashier last chose (32 = 58 mm, 48 = 80 mm), also used by
+/// the automatic payment slip.
+int posReceiptWidth() => LocalStore.get('pos.receiptWidth') == '48' ? 48 : 32;
+
 class _PosReceiptBoxState extends State<PosReceiptBox> {
-  int _width = 32;
+  int _width = posReceiptWidth();
   ReceiptDto? _r;
   bool _loading = true;
 
@@ -253,11 +259,13 @@ class _PosReceiptBoxState extends State<PosReceiptBox> {
         ChipRail(children: [
           AppChip('58 mm', small: true, selected: _width == 32, onTap: () {
             _width = 32;
+            LocalStore.set('pos.receiptWidth', '32');
             _fetch();
           }),
           const SizedBox(width: 8),
           AppChip('80 mm', small: true, selected: _width == 48, onTap: () {
             _width = 48;
+            LocalStore.set('pos.receiptWidth', '48');
             _fetch();
           }),
         ]),
@@ -361,7 +369,6 @@ class _ShiftBody extends StatefulWidget {
 }
 
 class _ShiftBodyState extends State<_ShiftBody> {
-  final _float = TextEditingController(text: '0');
   final _counted = TextEditingController();
   final _note = TextEditingController();
   bool _busy = true;
@@ -379,7 +386,6 @@ class _ShiftBodyState extends State<_ShiftBody> {
 
   @override
   void dispose() {
-    _float.dispose();
     _counted.dispose();
     _note.dispose();
     super.dispose();
@@ -389,23 +395,6 @@ class _ShiftBodyState extends State<_ShiftBody> {
     final v = double.tryParse(raw.trim());
     if (v == null || v < 0) return null;
     return (v * 100).round();
-  }
-
-  Future<void> _open() async {
-    final p = _paise(_float.text);
-    if (p == null) {
-      showToast(gt('Enter the opening float (0 or more)'), 'error');
-      return;
-    }
-    setState(() => _busy = true);
-    final err = await StateScope.read(context).posOpenShift(p);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (err != null) {
-      showToast(err, 'error');
-      return;
-    }
-    showToast(gt('Shift opened'));
   }
 
   Future<void> _close() async {
@@ -452,8 +441,13 @@ class _ShiftBodyState extends State<_ShiftBody> {
                       _kv(gt('Counted'), _rs(c.countedCashPaise ?? 0)),
                       _kv(gt('Difference'), _rs(c.variancePaise ?? 0)),
                       const SizedBox(height: 14),
+                      AppButton(gt('Day close report'),
+                          block: true,
+                          onTap: () => showDayCloseReport(context)),
+                      const SizedBox(height: 8),
                       AppButton(gt('Done'),
                           block: true,
+                          variant: BtnVariant.secondary,
                           onTap: () => Navigator.of(context).pop()),
                     ],
                   )
@@ -461,17 +455,10 @@ class _ShiftBodyState extends State<_ShiftBody> {
                     ? Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Hint(gt('No shift is open. Count the drawer and '
-                              'enter the float to start billing.')),
+                          Hint(gt('No shift is open. Choose how the drawer '
+                              'starts to begin billing.')),
                           const SizedBox(height: 10),
-                          AppField(
-                            label: gt('Opening float (Rs)'),
-                            controller: _float,
-                            numeric: true,
-                          ),
-                          const SizedBox(height: 12),
-                          AppButton(gt('Open shift'),
-                              block: true, onTap: _open),
+                          OpeningCashForm(onOpened: () => setState(() {})),
                         ],
                       )
                     : Column(
@@ -1905,6 +1892,112 @@ class _CreditPickerBodyState extends State<_CreditPickerBody> {
                       onTap: _looking ? null : _confirmFull),
                 ]),
           ),
+      ]),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// WhatsApp bill
+// ---------------------------------------------------------------------------
+
+/// The bill's WhatsApp message on the receipt screen: where it stands, and a
+/// number field with Send (or Send again). Shown only when the admin has
+/// switched WhatsApp bills on. The server sends a bill with a customer mobile
+/// by itself; this is for checking it, a number given late, or a retry.
+class PosWhatsAppBill extends StatefulWidget {
+  const PosWhatsAppBill({super.key, required this.saleId, this.mobile});
+
+  final String saleId;
+  final String? mobile;
+
+  @override
+  State<PosWhatsAppBill> createState() => _PosWhatsAppBillState();
+}
+
+class _PosWhatsAppBillState extends State<PosWhatsAppBill> {
+  late final _mobile = TextEditingController(text: widget.mobile ?? '');
+  Map<String, dynamic>? _st;
+  bool _busy = false;
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _mobile.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final (r, _) = await posTry((api) => api.whatsappStatus(widget.saleId));
+    if (!mounted || r == null) return;
+    setState(() => _st = r);
+    _poll?.cancel();
+    // a queued message usually goes out within seconds: look again shortly
+    if (r['status'] == 'PENDING') _poll = Timer(const Duration(seconds: 4), _load);
+  }
+
+  Future<void> _send() async {
+    final bad = _mobile.text.trim().isEmpty ? null : Validators.mobile(_mobile.text.trim(), required: true);
+    if (bad != null) {
+      showToast(gt(bad), 'error');
+      return;
+    }
+    setState(() => _busy = true);
+    final sentBefore = _st?['status'] == 'SENT';
+    final (r, e) = await posTry((api) => api.sendWhatsapp(widget.saleId, mobile: _mobile.text, force: sentBefore));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (e != null) {
+      showToast(e.message, 'error');
+      return;
+    }
+    if (r != null) setState(() => _st = r);
+    showToast(gt('Bill queued for WhatsApp'));
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final st = _st;
+    final status = '${st?['status'] ?? 'NONE'}';
+    final to = '${st?['mobile'] ?? ''}';
+    final (text, color) = switch (status) {
+      'SENT' => ('${gt('Sent on WhatsApp to')} $to', AppColors.green),
+      'PENDING' => ('${gt('Sending on WhatsApp to')} $to...', AppColors.ink2),
+      'FAILED' => ('${gt('WhatsApp failed')}: ${st?['error'] ?? ''}', AppColors.red),
+      _ => (gt('Not sent on WhatsApp (no mobile number on the bill)'), AppColors.ink3),
+    };
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.line),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(st == null ? gt('Checking WhatsApp...') : text,
+            style: TextStyle(fontFamily: AppTheme.uiFont, fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(
+            child: AppField(
+              label: gt('WhatsApp number'),
+              controller: _mobile,
+              keyboardType: TextInputType.phone,
+              maxLength: 13,
+            ),
+          ),
+          const SizedBox(width: 8),
+          AppButton(status == 'SENT' ? gt('Send again') : gt('Send'),
+              size: BtnSize.sm, loading: _busy, onTap: _busy ? null : _send),
+        ]),
       ]),
     );
   }

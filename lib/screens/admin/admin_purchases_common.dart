@@ -7,6 +7,7 @@ import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../data/api/purchase_api.dart' show PurchaseApi;
 import '../../data/api/purchase_dto.dart';
+import '../../data/bank_store.dart';
 import '../../data/ist.dart';
 import '../../data/purchase_file_view.dart';
 import '../../data/purchase_store.dart';
@@ -299,6 +300,12 @@ String modeLabel(String m) {
       return gt('Bank');
     case 'CHEQUE':
       return gt('Cheque');
+    case 'NEFT':
+      return 'NEFT';
+    case 'RTGS':
+      return 'RTGS';
+    case 'IMPS':
+      return 'IMPS';
     case 'CREDIT_NOTE':
       return gt('Credit note');
   }
@@ -580,6 +587,105 @@ class _PPickFilterState extends State<PPickFilter> {
             }),
         ]),
       ],
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Payment mode and the bank account it goes through (bank ledger)
+// ---------------------------------------------------------------------------
+
+/// Ways to pay a supplier (or receive a refund). Every mode except CASH goes
+/// through a bank account and lands in that account's ledger.
+const kPayModes = <(String, String)>[
+  ('CASH', 'Cash'),
+  ('UPI', 'UPI'),
+  ('CARD', 'Card'),
+  ('CHEQUE', 'Cheque'),
+  ('NEFT', 'NEFT'),
+  ('RTGS', 'RTGS'),
+  ('IMPS', 'IMPS'),
+  ('BANK', 'Bank transfer'),
+];
+
+/// True when [mode] is paid from (or into) a bank account.
+bool isBankMode(String mode) => mode != 'CASH' && mode != 'CREDIT_NOTE';
+
+/// Label of the reference field for a mode.
+String refLabelFor(String mode) => switch (mode) {
+      'CHEQUE' => gt('Cheque number'),
+      'NEFT' || 'RTGS' || 'IMPS' || 'BANK' => gt('UTR / bank reference'),
+      'UPI' => gt('UPI reference'),
+      _ => gt('Reference (optional)'),
+    };
+
+/// Bank account picker shown under a non-cash payment mode. One active bank
+/// account: it is chosen for the user. Several: the user must pick one (the
+/// server refuses a payment without it). None: a hint, and the payment is
+/// saved without an account.
+class BankAccountPick extends StatefulWidget {
+  const BankAccountPick({super.key, required this.value, required this.onChanged, this.error});
+
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  final String? error;
+
+  /// The error to show when no account is chosen but one is needed, or null.
+  static String? check(String mode, String? accountId) {
+    if (!isBankMode(mode) || accountId != null) return null;
+    final banks = BankStore.instance.active(const ['BANK']);
+    return banks.length > 1 ? gt('Choose the bank account') : null;
+  }
+
+  @override
+  State<BankAccountPick> createState() => _BankAccountPickState();
+}
+
+class _BankAccountPickState extends State<BankAccountPick> {
+  @override
+  void initState() {
+    super.initState();
+    BankStore.instance.addListener(_changed);
+    BankStore.instance.loadAccounts().then((_) => _autoPick());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoPick());
+  }
+
+  @override
+  void dispose() {
+    BankStore.instance.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+    _autoPick();
+  }
+
+  void _autoPick() {
+    if (!mounted || widget.value != null) return;
+    final banks = BankStore.instance.active(const ['BANK']);
+    if (banks.length == 1) widget.onChanged(banks.first.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = BankStore.instance;
+    final banks = store.active(const ['BANK']);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 10),
+      Text(gt('From bank account'), style: pHead),
+      const SizedBox(height: 6),
+      if (!store.accountsLoaded)
+        const LinearProgressIndicator(minHeight: 2)
+      else if (banks.isEmpty)
+        Hint(gt('No bank account is set up yet, so this payment will not show in a bank ledger. Add your bank under Bank and money > Accounts.'))
+      else
+        PChoice<String>(
+          options: [for (final b in banks) (b.id, b.identifier.isEmpty ? b.name : '${b.name} · ${b.identifier}')],
+          value: widget.value,
+          onChanged: (v) => widget.onChanged(v),
+        ),
+      if (widget.error != null) PNote(widget.error!, error: true),
     ]);
   }
 }

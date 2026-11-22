@@ -13,6 +13,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/toast.dart';
+import 'pos_day_close.dart';
 
 /// `#/admin/shift` - the cashier's cash drawer, laid out like the "Cashier
 /// shift" design sample: a teal bar ("Back to counter", "Cash drawer", who),
@@ -29,7 +30,6 @@ class AdminShiftScreen extends StatefulWidget {
 }
 
 class _AdminShiftScreenState extends State<AdminShiftScreen> {
-  final _float = TextEditingController(text: '0');
   final _counted = TextEditingController();
   final _note = TextEditingController();
   bool _loading = true;
@@ -49,7 +49,6 @@ class _AdminShiftScreenState extends State<AdminShiftScreen> {
 
   @override
   void dispose() {
-    _float.dispose();
     _counted.dispose();
     _note.dispose();
     super.dispose();
@@ -59,28 +58,6 @@ class _AdminShiftScreenState extends State<AdminShiftScreen> {
     final v = double.tryParse(raw.trim());
     if (v == null || v < 0) return null;
     return (v * 100).round();
-  }
-
-  Future<void> _open() async {
-    final p = _paise(_float.text);
-    if (p == null) {
-      showToast(gt('Enter the opening float (0 or more)'), 'error');
-      return;
-    }
-    setState(() => _busy = true);
-    final err = await StateScope.read(context).posOpenShift(p);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _counted.clear();
-      _note.clear();
-      _needsNote = false;
-    });
-    if (err != null) {
-      showToast(err, 'error');
-      return;
-    }
-    showToast(gt('Shift opened'));
   }
 
   Future<void> _close(ShiftViewDto s) async {
@@ -188,27 +165,24 @@ class _AdminShiftScreenState extends State<AdminShiftScreen> {
           Text(gt('Start your shift'), style: _h1),
           const SizedBox(height: 6),
           Text(
-            gt('Count the cash in the drawer and enter it. Billing opens once your shift starts.'),
+            gt('Choose how the cash drawer starts. Billing opens once your shift starts.'),
             style: _muted,
           ),
           const SizedBox(height: 20),
-          AppField(
-            label: gt('Cash in the drawer now (₹)'),
-            controller: _float,
-            numeric: true,
-            onChanged: (_) => setState(() {}),
+          OpeningCashForm(
+            big: true,
+            onOpened: () => setState(() {
+              _counted.clear();
+              _note.clear();
+              _needsNote = false;
+            }),
           ),
-          const SizedBox(height: 20),
-          SizedBox(
-            height: 64,
-            child: AppButton(
-              gt('Start shift'),
-              block: true,
-              size: BtnSize.lg,
-              loading: _busy,
-              disabled: _paise(_float.text) == null,
-              onTap: _busy ? null : _open,
-            ),
+          const SizedBox(height: 12),
+          AppButton(
+            gt('See yesterday\'s and today\'s day close report'),
+            block: true,
+            variant: BtnVariant.ghost,
+            onTap: () => showDayCloseReport(context),
           ),
         ],
       ),
@@ -360,11 +334,10 @@ class _AdminShiftScreenState extends State<AdminShiftScreen> {
           const SizedBox(height: 16),
           _Kv(gt('Expected'), _rs(c.expectedCashPaise)),
           _Kv(gt('Counted'), _rs(c.countedCashPaise ?? 0)),
-          const SizedBox(height: 12),
-          Text(
-            gt('The owner can see this under Counter desk → Shifts.'),
-            style: _muted,
-          ),
+          const SizedBox(height: 20),
+          Text(gt('Today\'s day close report'), style: _h1.copyWith(fontSize: 18)),
+          const SizedBox(height: 10),
+          const DayCloseReportView(),
           const SizedBox(height: 16),
           AppButton(
             gt('Start a new shift'),

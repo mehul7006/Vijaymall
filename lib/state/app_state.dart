@@ -7138,10 +7138,19 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// `POST /pos/shifts/open` -> error message or null.
-  Future<String?> posOpenShift(int openingFloatPaise) async {
+  /// Code of the last failed [posOpenShift] (e.g. `OPENING_NEEDS_NOTE`), or null.
+  String? posOpenShiftErrorCode;
+
+  /// `POST /pos/shifts/open` -> error message or null. [mode] is
+  /// CARRY_FORWARD, ZERO or CUSTOM (null = the old plain-float request);
+  /// [adjustmentPaise] adds or deducts on top; [note] explains a start that
+  /// differs from the last closing (see [posOpenShiftErrorCode]).
+  Future<String?> posOpenShift(int openingFloatPaise,
+      {String? mode, int? adjustmentPaise, String? note}) async {
+    posOpenShiftErrorCode = null;
     try {
-      posShift = await Api.instance.pos.openShift(openingFloatPaise);
+      posShift = await Api.instance.pos.openShift(openingFloatPaise,
+          mode: mode, adjustmentPaise: adjustmentPaise, note: note);
       posShiftLoaded = true;
       _changed();
       return null;
@@ -7150,9 +7159,21 @@ class AppState extends ChangeNotifier {
         await posLoadShift();
         return null;
       }
+      posOpenShiftErrorCode = e.code;
       return e.message;
     } catch (_) {
       return 'Could not open the shift.';
+    }
+  }
+
+  /// `GET /pos/shifts/opening-options` -> the last closing and the ways to
+  /// start, or null when it could not be read.
+  Future<OpeningOptionsDto?> posOpeningOptions() async {
+    if (!backendMode) return null;
+    try {
+      return await Api.instance.pos.openingOptions();
+    } catch (_) {
+      return null;
     }
   }
 

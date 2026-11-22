@@ -723,6 +723,7 @@ class _RefundFormState extends State<_RefundForm> {
   late final _amount =
       TextEditingController(text: paiseToText(widget.supplier.creditPaise));
   final _ref = TextEditingController();
+  String? _accountId;
   String _mode = 'CASH';
   String _key = newIdempotencyKey();
   Map<String, String> _err = {};
@@ -745,6 +746,8 @@ class _RefundFormState extends State<_RefundForm> {
     }
     final r = Validators.text(_ref.text, label: 'Reference', max: 80);
     if (r != null) local['reference'] = pgt(r);
+    final acc = BankAccountPick.check(_mode, _accountId);
+    if (acc != null) local['moneyAccountId'] = acc;
     if (local.isNotEmpty) {
       setState(() => _err = local);
       return;
@@ -760,6 +763,7 @@ class _RefundFormState extends State<_RefundForm> {
             'amountPaise': p,
             'mode': _mode,
             if (_ref.text.trim().isNotEmpty) 'reference': _ref.text.trim(),
+            if (isBankMode(_mode) && _accountId != null) 'moneyAccountId': _accountId,
           },
           _key);
       if (mounted) Navigator.of(context).pop(true);
@@ -767,7 +771,7 @@ class _RefundFormState extends State<_RefundForm> {
       if (e.code == 'IDEMPOTENCY_KEY_REUSED') _key = newIdempotencyKey();
       if (mounted) {
         setState(() {
-          final okKeys = e.fields.keys.any((k) => const {'amountPaise', 'mode', 'reference'}.contains(k));
+          final okKeys = e.fields.keys.any((k) => const {'amountPaise', 'mode', 'reference', 'moneyAccountId'}.contains(k));
           _err = e.fields.isNotEmpty && okKeys ? e.fields : {'_': e.messageWithRef};
           _busy = false;
         });
@@ -797,20 +801,20 @@ class _RefundFormState extends State<_RefundForm> {
       Text(gt('Received by'), style: pHead),
       const SizedBox(height: 6),
       PChoice<String>(
-        options: const [
-          ('CASH', 'Cash'),
-          ('UPI', 'UPI'),
-          ('CARD', 'Card'),
-          ('BANK', 'Bank'),
-          ('CHEQUE', 'Cheque'),
-        ],
+        options: kPayModes,
         value: _mode,
         onChanged: (v) => setState(() => _mode = v),
       ),
       if (_fe(_err, 'mode') != null) PNote(_fe(_err, 'mode')!, error: true),
+      if (isBankMode(_mode))
+        BankAccountPick(
+          value: _accountId,
+          onChanged: (v) => setState(() => _accountId = v),
+          error: _fe(_err, 'moneyAccountId'),
+        ),
       const SizedBox(height: 10),
       AppField(
-          label: 'Reference (optional)',
+          label: refLabelFor(_mode),
           controller: _ref,
           maxLength: 80,
           error: _fe(_err, 'reference')),

@@ -658,7 +658,7 @@ class _AccountBookViewState extends State<AccountBookView> {
                 Text(r.description.isEmpty ? _typeLabel(r.type) : r.description,
                     style: bankStyle(13.5, FontWeight.w800, AppColors.ink)),
                 const SizedBox(height: 3),
-                Text('${bankWhen(r.at)} · ${_typeLabel(r.type)}${r.sourceType.isEmpty ? '' : ' · ${r.sourceType}'}',
+                Text('${bankWhen(r.at)} · ${_typeLabel(r.type)}${r.sourceType.isEmpty ? '' : ' · ${_sourceLabel(r.sourceType)}'}',
                     style: bankStyle(11.5, FontWeight.w600, AppColors.ink3)),
               ],
             ),
@@ -692,9 +692,26 @@ class _AccountBookViewState extends State<AccountBookView> {
         return gt('Fee');
       case 'ENTRY':
         return gt('Manual entry');
+      case 'PAYMENT':
+        return gt('Payment');
     }
     return t;
   }
+
+  /// What created a book line, in words (the server sends a code).
+  String _sourceLabel(String s) => switch (s) {
+        'COUNTER_PAYMENT' => gt('Counter bill'),
+        'ONLINE_PAYMENT' => gt('Online order'),
+        'ONLINE_REFUND' || 'COUNTER_REFUND' => gt('Refund'),
+        'SETTLEMENT' => gt('Settlement'),
+        'SUPPLIER_PAYMENT' => gt('Supplier payment'),
+        'SUPPLIER_REFUND' => gt('Supplier refund'),
+        'CREDIT_REPAYMENT' => gt('Credit repayment'),
+        'EXPENSE' => gt('Expense'),
+        'EXPENSE_VOID' => gt('Expense cancelled'),
+        'MANUAL' => gt('Manual entry'),
+        _ => s,
+      };
 }
 
 class _EntryForm extends StatefulWidget {

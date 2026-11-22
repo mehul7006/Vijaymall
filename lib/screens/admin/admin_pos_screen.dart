@@ -14,6 +14,7 @@ import '../../data/validators.dart';
 import '../../data/ist.dart';
 import '../../data/local_store.dart';
 import '../../data/pos_offline.dart';
+import '../../data/print_text.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../widgets/payer_detail.dart';
 import '../../nav/nav.dart';
@@ -1296,6 +1297,21 @@ class _PosBodyState extends State<_PosBody> {
       _doneEntry = null;
     });
     state.posQuote(const []);
+    unawaited(_autoPrintSlip(state, sale));
+  }
+
+  /// When the admin has "Print the payment slip automatically" on, the bill
+  /// goes to the printer as soon as the payment succeeds, on the paper the
+  /// cashier last chose. A failure only shows a hint; Print stays available.
+  Future<void> _autoPrintSlip(AppState state, SaleRecordDto sale) async {
+    final id = sale.id;
+    if (id == null || !(state.posShop?.autoPrintPaymentSlip ?? true)) return;
+    final w = posReceiptWidth();
+    final (r, _) = await posTry((api) => api.getReceipt(id, width: w));
+    if (!mounted || r == null) return;
+    if (!printTextInPage(r.text, width: w, title: sale.invoiceNo ?? 'Receipt')) {
+      showToast(gt('Could not print by itself. Use the Receipt button to print.'), 'error');
+    }
   }
 
   /// Offline: the bill is saved on this device with its own Idempotency-Key
@@ -3246,6 +3262,10 @@ class _PosBodyState extends State<_PosBody> {
                     color: AppColors.red)),
           ),
         if (sale.id != null && _doneEntry == null) PayerDetail.sale(sale.id!),
+        if (sale.id != null && _doneEntry == null && (state.posShop?.whatsappBillsEnabled ?? false)) ...[
+          const SizedBox(height: 10),
+          PosWhatsAppBill(saleId: sale.id!, mobile: sale.customerMobile),
+        ],
         if ((sale.manualDiscountApprover ?? '').isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),

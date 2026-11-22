@@ -212,6 +212,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
   String _pay = 'unpaid'; // unpaid | full | part
   final _payAmt = TextEditingController();
   String _payMode = 'CASH';
+  String? _payAccount;
   final _payRef = TextEditingController();
 
   Map<String, String> _err = {};
@@ -276,7 +277,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
     'supplierStateCode', 'phone', 'gstin', 'invoiceNo', 'invoiceDate',
     'receivedDate', 'note', 'attachmentNote', 'gstMode', 'docDiscountPercent',
     'docDiscountPaise', 'freightPaise', 'freightGstPercent',
-    'expectedTotalPaise', 'paidPaise', 'paymentMode', 'paymentRef', 'dueDate',
+    'expectedTotalPaise', 'paidPaise', 'paymentMode', 'paymentRef', 'moneyAccountId', 'dueDate',
     'items', '_'
   };
 
@@ -686,6 +687,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
     }
     if (_pay != 'unpaid') {
       chk('paymentRef', Validators.text(_payRef.text, label: 'Reference', max: 80));
+      chk('moneyAccountId', BankAccountPick.check(_payMode, _payAccount));
     }
     if (err.isNotEmpty) {
       setState(() => _err = err);
@@ -715,6 +717,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       if (_pay == 'part') 'paidPaise': paid,
       if (_pay != 'unpaid') 'paymentMode': _payMode,
       if (_pay != 'unpaid' && _payRef.text.trim().isNotEmpty) 'paymentRef': _payRef.text.trim(),
+      if (_pay != 'unpaid' && isBankMode(_payMode) && _payAccount != null) 'moneyAccountId': _payAccount,
       if (_dueDate != null) 'dueDate': _dueDate,
       'items': items,
     };
@@ -1353,20 +1356,20 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           Text(gt('Paid by'), style: pHead),
           const SizedBox(height: 6),
           PChoice<String>(
-            options: const [
-              ('CASH', 'Cash'),
-              ('UPI', 'UPI'),
-              ('CARD', 'Card'),
-              ('BANK', 'Bank'),
-              ('CHEQUE', 'Cheque'),
-            ],
+            options: kPayModes,
             value: _payMode,
             onChanged: (v) => setState(() => _payMode = v),
           ),
           if (_e('paymentMode') != null) PNote(_e('paymentMode')!, error: true),
+          if (isBankMode(_payMode))
+            BankAccountPick(
+              value: _payAccount,
+              onChanged: (v) => setState(() => _payAccount = v),
+              error: _e('moneyAccountId'),
+            ),
           const SizedBox(height: 10),
           AppField(
-              label: 'Reference (UTR / cheque no., optional)',
+              label: refLabelFor(_payMode),
               controller: _payRef,
               maxLength: 80,
               error: _e('paymentRef')),
