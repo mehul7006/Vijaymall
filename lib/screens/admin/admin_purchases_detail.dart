@@ -134,7 +134,7 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
       builder: (ctx) => _ReturnForm(p: _p!),
     );
     if (r != null) {
-      showToast('${gt('Debit note')} ${r.noteNo} · ${pRs(r.totalPaise)}');
+      showToast(returnSettlementText(r));
       _store.loadPayables();
       _load(quiet: true);
     }
@@ -511,6 +511,15 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                     style: pSub),
                 for (final l in r.items)
                   Text('${l.name} · ${_store.qty(l.productId, -l.qty)}', style: pSub),
+                if (r.dueReducedPaise != null)
+                  Text(
+                      [
+                        if (r.dueReducedPaise! > 0) pf('{0} off the amount due', [pRs(r.dueReducedPaise!)]),
+                        if (r.refundedPaise > 0)
+                          pf('{0} received in {1}', [pRs(r.refundedPaise), r.settleMode == 'CASH' ? gt('cash') : r.settleMode]),
+                        if ((r.creditKeptPaise ?? 0) > 0) pf('{0} kept as credit note', [pRs(r.creditKeptPaise!)]),
+                      ].join(' · '),
+                      style: pSub.copyWith(color: AppColors.navy, fontWeight: FontWeight.w700)),
               ]),
             ),
         if (p.canReturn) ...[
@@ -579,8 +588,18 @@ class _PaymentFormState extends State<_PaymentForm> {
   String? _accountId;
   bool _credit = false;
   String? _noteId;
-  List<PurchaseReturnDto> _notes = const [];
+  List<SupplierCreditNoteDto> _notes = const [];
   bool _loadingNotes = false;
+
+  SupplierCreditNoteDto? get _chosenNote => _notes.where((n) => n.id == _noteId).firstOrNull;
+
+  /// Puts the most the chosen note can pay into the amount (never more than is due).
+  void _fillFromNote() {
+    final n = _chosenNote;
+    if (n == null) return;
+    final due = widget.p.duePaise;
+    _amount.text = paiseToText(n.availablePaise < due ? n.availablePaise : due);
+  }
   String _key = newIdempotencyKey();
   Map<String, String> _err = {};
   bool _busy = false;
@@ -595,22 +614,19 @@ class _PaymentFormState extends State<_PaymentForm> {
 
   bool get _hasCredit => (widget.sup?.creditPaise ?? 0) > 0;
 
-  /// Debit notes of this supplier's credit purchases (not this purchase).
+  /// This supplier's credit notes (debit notes) that still have credit left,
+  /// except those of this purchase (a purchase cannot pay itself).
   Future<void> _loadNotes() async {
     setState(() => _loadingNotes = true);
     try {
-      final api = PurchaseStore.instance.api;
-      final pur = await api.list(
-          supplierId: widget.p.supplierId, paymentStatus: 'PAID', size: 50);
-      final out = <PurchaseReturnDto>[];
-      for (final x in pur.items.where((e) => e.duePaise < 0 && e.id != widget.p.id)) {
-        out.addAll((await api.returnsOf(x.id)).items);
-      }
+      final page = await PurchaseStore.instance.api.creditNotes(widget.p.supplierId, size: 50);
+      final out = page.items.where((n) => n.availablePaise > 0 && n.purchaseId != widget.p.id).toList();
       if (!mounted) return;
       setState(() {
         _notes = out;
         _noteId = out.isEmpty ? null : out.first.id;
         _loadingNotes = false;
+        if (_credit) _fillFromNote();
       });
     } catch (e) {
       if (mounted) {
@@ -652,7 +668,7 @@ class _PaymentFormState extends State<_PaymentForm> {
         'mode': _credit ? 'CREDIT_NOTE' : _mode,
         if (_credit) 'debitNoteId': _noteId,
         if (!_credit && _ref.text.trim().isNotEmpty) 'reference': _ref.text.trim(),
-        if (!_credit && isBankMode(_mode) && _accountId != null) 'moneyAccountId': _accountId,
+        if (!_credit && BankAccountPick.accountFor(_mode, _accountId) != null) 'moneyAccountId': _accountId,
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
       };
       final p = await PurchaseStore.instance.api.pay(widget.p.id, body, _key);
@@ -713,30 +729,45 @@ class _PaymentFormState extends State<_PaymentForm> {
       ]),
       if (_hasCredit) ...[
         const SizedBox(height: 12),
-        Row(children: [
-          AppSwitch(
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(color: AppColors.navyTint, borderRadius: BorderRadius.circular(10)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(pf('This supplier has {0} credit (credit notes from returns).', [pRs(widget.sup!.creditPaise)]), style: pHead),
+            const SizedBox(height: 6),
+            Text(gt('Use the credit note for this payment?'), style: pBody),
+            const SizedBox(height: 6),
+            PChoice<bool>(
+              options: const [(true, 'Yes, use credit note'), (false, 'No, pay money')],
               value: _credit,
               onChanged: (v) {
-                setState(() => _credit = v);
+                setState(() {
+                  _credit = v;
+                  if (v) {
+                    _fillFromNote();
+                  } else {
+                    _amount.text = paiseToText(widget.p.duePaise);
+                  }
+                });
                 if (v && _notes.isEmpty) _loadNotes();
-              }),
-          const SizedBox(width: 10),
-          Expanded(
-              child: Text(
-                  '${gt('Pay with supplier credit')} (${pRs(widget.sup!.creditPaise)})',
-                  style: pBody)),
-        ]),
+              },
+            ),
+          ]),
+        ),
       ],
       if (_credit) ...[
         const SizedBox(height: 8),
         if (_loadingNotes)
           const SkeletonRows(rows: 2)
         else if (_notes.isEmpty)
-          PNote(gt('No debit notes with credit were found for this supplier.'))
-        else
+          PNote(gt('No credit note with credit left was found for this supplier (a delivery cannot be paid with its own credit).'))
+        else ...[
           for (final n in _notes)
             GestureDetector(
-              onTap: () => setState(() => _noteId = n.id),
+              onTap: () => setState(() {
+                _noteId = n.id;
+                _fillFromNote();
+              }),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 5),
                 child: Row(children: [
@@ -744,11 +775,15 @@ class _PaymentFormState extends State<_PaymentForm> {
                   const SizedBox(width: 10),
                   Expanded(
                       child: Text(
-                          '${n.noteNo} · ${pRs(n.totalPaise)} · ${n.invoiceNo.isEmpty ? pDate(n.createdAt) : n.invoiceNo}',
+                          '${n.number} · ${gt('left')} ${pRs(n.availablePaise)} ${gt('of')} ${pRs(n.amountPaise)} · ${n.invoiceNo.isEmpty ? n.date : n.invoiceNo}',
                           style: pBody)),
                 ]),
               ),
             ),
+          if (_chosenNote != null && _chosenNote!.availablePaise < due)
+            PNote(pf('The credit note pays {0}; record the remaining {1} as a second payment in cash or bank.',
+                [pRs(_chosenNote!.availablePaise), pRs(due - _chosenNote!.availablePaise)])),
+        ],
         if (_fe(_err, 'debitNoteId') != null) PNote(_fe(_err, 'debitNoteId')!, error: true),
       ] else ...[
         const SizedBox(height: 12),
@@ -760,8 +795,9 @@ class _PaymentFormState extends State<_PaymentForm> {
           onChanged: (v) => setState(() => _mode = v),
         ),
         if (_fe(_err, 'mode') != null) PNote(_fe(_err, 'mode')!, error: true),
-        if (isBankMode(_mode))
+        if (!_credit)
           BankAccountPick(
+            mode: _mode,
             value: _accountId,
             onChanged: (v) => setState(() => _accountId = v),
             error: _fe(_err, 'moneyAccountId'),
@@ -787,6 +823,17 @@ class _PaymentFormState extends State<_PaymentForm> {
 // Return goods
 // ---------------------------------------------------------------------------
 
+/// One line saying how a debit note was settled, for the toast and the list.
+String returnSettlementText(PurchaseReturnDto r) {
+  final parts = <String>['${gt('Debit note')} ${r.noteNo} · ${pRs(r.totalPaise)}'];
+  if ((r.dueReducedPaise ?? 0) > 0) parts.add(pf('{0} off the amount due', [pRs(r.dueReducedPaise!)]));
+  if (r.refundedPaise > 0) {
+    parts.add(pf('{0} received in {1}', [pRs(r.refundedPaise), r.settleMode == 'CASH' ? gt('cash') : r.settleMode]));
+  }
+  if ((r.creditKeptPaise ?? 0) > 0) parts.add(pf('{0} kept as credit note', [pRs(r.creditKeptPaise!)]));
+  return parts.join(' · ');
+}
+
 class _ReturnForm extends StatefulWidget {
   final PurchaseDto p;
   const _ReturnForm({required this.p});
@@ -804,9 +851,31 @@ class _ReturnFormState extends State<_ReturnForm> {
   Map<String, String> _err = {};
   bool _busy = false;
 
+  /// How the supplier settles the return: CREDIT_NOTE (keep as credit for
+  /// the next payment), CASH (cash received) or ONLINE (UPI / bank received).
+  String _settle = 'CREDIT_NOTE';
+  String _onlineMode = 'UPI';
+  String? _accountId;
+  final _ref = TextEditingController();
+
+  String get _mode => switch (_settle) { 'CASH' => 'CASH', 'ONLINE' => _onlineMode, _ => 'CREDIT_NOTE' };
+
+  /// What the return of the typed quantities gives back, roughly (unit cost
+  /// incl. tax of each line); the server works out the exact amount.
+  int get _estimate {
+    var sum = 0;
+    for (final l in widget.p.items) {
+      final q = int.tryParse(_qty[l.id]?.text.trim() ?? '') ?? 0;
+      final units = l.qty + l.freeQty;
+      if (q > 0 && units > 0) sum += (l.lineTotalPaise * q / units).round();
+    }
+    return sum;
+  }
+
   @override
   void dispose() {
     _reason.dispose();
+    _ref.dispose();
     for (final c in _qty.values) {
       c.dispose();
     }
@@ -831,6 +900,12 @@ class _ReturnFormState extends State<_ReturnForm> {
       }
     }
     if (items.isEmpty && local.isEmpty) local['items'] = gt('Enter a quantity to return for at least one item.');
+    if (_settle != 'CREDIT_NOTE') {
+      final acc = BankAccountPick.check(_mode, _accountId);
+      if (acc != null) local['moneyAccountId'] = acc;
+      final rf = Validators.text(_ref.text, label: 'Reference', max: 80);
+      if (rf != null) local['reference'] = pgt(rf);
+    }
     if (local.isNotEmpty) {
       setState(() => _err = local);
       return;
@@ -841,7 +916,15 @@ class _ReturnFormState extends State<_ReturnForm> {
     });
     try {
       final n = await PurchaseStore.instance.api.returnGoods(
-          widget.p.id, {'reason': _reason.text.trim(), 'items': items}, _key);
+          widget.p.id,
+          {
+            'reason': _reason.text.trim(),
+            'items': items,
+            'settleMode': _mode,
+            if (_settle != 'CREDIT_NOTE' && BankAccountPick.accountFor(_mode, _accountId) != null) 'moneyAccountId': _accountId,
+            if (_settle != 'CREDIT_NOTE' && _ref.text.trim().isNotEmpty) 'reference': _ref.text.trim(),
+          },
+          _key);
       if (mounted) Navigator.of(context).pop(n);
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -855,7 +938,7 @@ class _ReturnFormState extends State<_ReturnForm> {
       } else if (e.code == 'IDEMPOTENCY_KEY_REUSED') {
         _key = newIdempotencyKey();
         f['_'] = e.messageWithRef;
-      } else if (!f.keys.any((k) => k == 'reason' || k == 'items' || k == '_' || k.startsWith('qty:'))) {
+      } else if (!f.keys.any((k) => k == 'reason' || k == 'items' || k == '_' || k == 'moneyAccountId' || k == 'reference' || k.startsWith('qty:'))) {
         f['_'] = f.isEmpty ? e.messageWithRef : f.entries.map((x) => '${x.key}: ${x.value}').join('\n');
       }
       setState(() {
@@ -870,6 +953,33 @@ class _ReturnFormState extends State<_ReturnForm> {
         });
       }
     }
+  }
+
+  /// Explains what happens to the money: what this bill still owes is
+  /// reduced first; only the rest is kept as credit or paid back now.
+  Widget _settlementHint() {
+    final due = widget.p.duePaise > 0 ? widget.p.duePaise : 0;
+    final est = _estimate;
+    final offDue = est < due ? est : due;
+    final rest = est - offDue;
+    final parts = <String>[
+      if (offDue > 0) pf('{0} is taken off what you still owe on this bill', [pRs(offDue)]),
+      if (rest > 0)
+        switch (_settle) {
+          'CASH' => pf('{0} cash received from the supplier now (goes into the cash drawer)', [pRs(rest)]),
+          'ONLINE' => pf('{0} received from the supplier now by {1}', [pRs(rest), _onlineMode]),
+          _ => pf('{0} kept as a credit note: use it on the next payment to this supplier', [pRs(rest)]),
+        },
+    ];
+    if (est == 0) {
+      return PNote(_settle == 'CREDIT_NOTE'
+          ? gt('The return is kept as a credit note and can be used on the next payment to this supplier.')
+          : gt('The supplier pays the return back now; anything still owed on this bill is reduced first.'));
+    }
+    if (rest == 0 && _settle != 'CREDIT_NOTE') {
+      return PNote('${parts.join('. ')}. ${gt('Nothing is left to receive back.')}');
+    }
+    return PNote('${gt('About')}: ${parts.join('. ')}.');
   }
 
   @override
@@ -896,6 +1006,7 @@ class _ReturnFormState extends State<_ReturnForm> {
                   controller: _qty[l.id],
                   numeric: true,
                   maxLength: 7,
+                  onChanged: (_) => setState(() {}),
                   error: _err['qty:${l.id}']),
             ),
           ]),
@@ -906,6 +1017,38 @@ class _ReturnFormState extends State<_ReturnForm> {
           maxLength: 200,
           error: _fe(_err, 'reason')),
       if (_err['items'] != null) PNote(_err['items']!, error: true),
+      const SizedBox(height: 12),
+      Text(gt('How will the supplier settle this return?'), style: pHead),
+      const SizedBox(height: 6),
+      PChoice<String>(
+        options: const [
+          ('CREDIT_NOTE', 'Credit note'),
+          ('CASH', 'Cash received'),
+          ('ONLINE', 'Online received'),
+        ],
+        value: _settle,
+        onChanged: (v) => setState(() => _settle = v),
+      ),
+      const SizedBox(height: 6),
+      _settlementHint(),
+      if (_settle == 'ONLINE') ...[
+        const SizedBox(height: 8),
+        PChoice<String>(
+          options: kPayModes.where((m) => m.$1 != 'CASH').toList(),
+          value: _onlineMode,
+          onChanged: (v) => setState(() => _onlineMode = v),
+        ),
+      ],
+      if (_settle != 'CREDIT_NOTE') ...[
+        BankAccountPick(
+          mode: _mode,
+          value: _accountId,
+          onChanged: (v) => setState(() => _accountId = v),
+          error: _fe(_err, 'moneyAccountId'),
+        ),
+        const SizedBox(height: 8),
+        AppField(label: refLabelFor(_mode), controller: _ref, maxLength: 80, error: _fe(_err, 'reference')),
+      ],
       if (_err['_'] != null) PNote(_err['_']!, error: true),
       const SizedBox(height: 14),
       AppButton('Create debit note', block: true, loading: _busy, onTap: _busy ? null : _save),

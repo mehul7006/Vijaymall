@@ -1,8 +1,9 @@
 import 'api_service.dart';
 
 /// Other expenses of the shop (rent, electricity, salary...) and their heads.
-/// Admin only. An expense is paid from a CASH or BANK money account and lowers
-/// that account's balance at once; cancelling it puts the money back.
+/// Admin only. An expense is paid from any active money account (cash, bank,
+/// UPI, card machine or online gateway) and lowers that account's balance at
+/// once; cancelling it puts the money back.
 ///
 /// `GET|POST /admin/expense-heads`, `PUT /admin/expense-heads/{id}`,
 /// `GET|POST /admin/expenses`, `POST /admin/expenses/{id}/cancel`.

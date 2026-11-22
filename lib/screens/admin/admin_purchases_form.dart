@@ -717,7 +717,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       if (_pay == 'part') 'paidPaise': paid,
       if (_pay != 'unpaid') 'paymentMode': _payMode,
       if (_pay != 'unpaid' && _payRef.text.trim().isNotEmpty) 'paymentRef': _payRef.text.trim(),
-      if (_pay != 'unpaid' && isBankMode(_payMode) && _payAccount != null) 'moneyAccountId': _payAccount,
+      if (_pay != 'unpaid' && BankAccountPick.accountFor(_payMode, _payAccount) != null) 'moneyAccountId': _payAccount,
       if (_dueDate != null) 'dueDate': _dueDate,
       'items': items,
     };
@@ -1361,8 +1361,8 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
             onChanged: (v) => setState(() => _payMode = v),
           ),
           if (_e('paymentMode') != null) PNote(_e('paymentMode')!, error: true),
-          if (isBankMode(_payMode))
-            BankAccountPick(
+          BankAccountPick(
+              mode: _payMode,
               value: _payAccount,
               onChanged: (v) => setState(() => _payAccount = v),
               error: _e('moneyAccountId'),

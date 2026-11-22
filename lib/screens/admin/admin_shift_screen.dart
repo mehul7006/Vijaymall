@@ -205,7 +205,6 @@ class _AdminShiftScreenState extends State<AdminShiftScreen> {
     final diff = has ? counted - s.expectedCashPaise : 0;
     final needNote = has && diff != 0;
     final moved = s.expectedCashPaise - s.openingFloatPaise;
-    final day = st.posDayReport;
 
     return _Card(
       child: Column(
@@ -230,26 +229,15 @@ class _AdminShiftScreenState extends State<AdminShiftScreen> {
           const Divider(height: 28, color: AppColors.line),
           _Kv(gt('Cash that should be in the drawer'), _rs(s.expectedCashPaise),
               big: true),
-          if (day != null) ...[
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: AppColors.navyTint,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Wrap(
-                spacing: 24,
-                runSpacing: 10,
-                children: [
-                  _Stat('UPI', _rs(day.paidByMode['UPI'] ?? 0)),
-                  _Stat(gt('Card'), _rs(day.paidByMode['CARD'] ?? 0)),
-                  _Stat(gt('Sold on credit'), _rs(day.creditGivenPaise)),
-                  _Stat(gt('Bills today'), '${day.bills}'),
-                ],
-              ),
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: AppColors.navyTint,
+              borderRadius: BorderRadius.circular(12),
             ),
-          ],
+            child: ShiftSummaryPanel(key: ValueKey('sum-${s.id}-${s.expectedCashPaise}')),
+          ),
           const SizedBox(height: 20),
           AppField(
             label: gt('Cash you counted (₹)'),
@@ -457,31 +445,3 @@ class _Kv extends StatelessWidget {
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label,
-            style: const TextStyle(
-                fontFamily: AppTheme.uiFont,
-                fontSize: 13,
-                color: AppColors.ink2)),
-        const SizedBox(height: 2),
-        Text(value,
-            style: const TextStyle(
-                fontFamily: AppTheme.uiFont,
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink)),
-      ],
-    );
-  }
-}

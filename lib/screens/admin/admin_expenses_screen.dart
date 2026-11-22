@@ -17,9 +17,11 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
+import 'admin_bank_common.dart' show kindLabel;
 
 /// `#/admin/expenses` - other expenses of the shop (rent, electricity,
-/// salary, tea...). Each is paid from the cash drawer or a bank account and
+/// salary, tea...). Each is paid from any money account the admin picks (cash,
+/// bank, UPI, card machine, online gateway) and
 /// comes off that account's balance at once (it shows in the account's book,
 /// Bank and settlements > Accounts). Cancelling puts the money back.
 class AdminExpensesScreen extends StatefulWidget {
@@ -41,65 +43,143 @@ TextStyle _t(double size, FontWeight w, Color c) =>
     TextStyle(fontFamily: AppTheme.uiFont, fontSize: size, fontWeight: w, color: c, height: 1.35);
 
 class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
-  String _range = 'MONTH'; // TODAY | MONTH | 30D | ALL
+  static const _pageSize = 50;
+
+  String _range = 'MONTH'; // TODAY | MONTH | 30D | ALL | CUSTOM
+  DateTimeRange? _custom;
   String? _headId;
+  String? _accountId;
   bool _showCancelled = false;
   ExpenseListing? _data;
+  final List<Expense> _items = [];
+  int _page = 0;
+  bool _hasMore = false;
+  bool _loadingMore = false;
   List<ExpenseHead> _heads = const [];
   String? _error;
   bool _loading = true;
+  int _seq = 0;
 
   @override
   void initState() {
     super.initState();
+    BankStore.instance.addListener(_bankChanged);
     BankStore.instance.loadAccounts();
     _load();
+  }
+
+  @override
+  void dispose() {
+    BankStore.instance.removeListener(_bankChanged);
+    super.dispose();
+  }
+
+  void _bankChanged() {
+    if (mounted) setState(() {});
   }
 
   (String?, String?) get _dates {
     final now = istNow();
     final today = DateTime(now.year, now.month, now.day);
+    final c = _custom;
     return switch (_range) {
       'TODAY' => (_day(today), _day(today)),
       'MONTH' => (_day(DateTime(today.year, today.month, 1)), _day(today)),
       '30D' => (_day(today.subtract(const Duration(days: 29))), _day(today)),
+      'CUSTOM' when c != null => (_day(c.start), _day(c.end)),
       _ => (null, null),
     };
   }
 
   Future<void> _load() async {
+    final seq = ++_seq;
     setState(() => _loading = true);
     try {
       final (from, to) = _dates;
       final r = await Future.wait([
-        ExpenseApi.instance.list(from: from, to: to, headId: _headId, includeCancelled: _showCancelled),
+        ExpenseApi.instance.list(
+            from: from,
+            to: to,
+            headId: _headId,
+            accountId: _accountId,
+            includeCancelled: _showCancelled,
+            size: _pageSize),
         ExpenseApi.instance.heads(),
       ]);
-      if (!mounted) return;
+      if (!mounted || seq != _seq) return;
+      final d = r[0] as ExpenseListing;
       setState(() {
-        _data = r[0] as ExpenseListing;
+        _data = d;
+        _items
+          ..clear()
+          ..addAll(d.items);
+        _page = 0;
+        _hasMore = d.hasMore;
         _heads = r[1] as List<ExpenseHead>;
         _error = null;
         _loading = false;
       });
     } on ApiException catch (e) {
-      if (mounted) setState(() {
+      if (mounted && seq == _seq) setState(() {
         _error = e.message;
         _loading = false;
       });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted && seq == _seq) setState(() {
         _error = gt('Could not load the expenses.');
         _loading = false;
       });
     }
   }
 
+  Future<void> _loadMore() async {
+    if (_loadingMore) return;
+    final seq = _seq;
+    setState(() => _loadingMore = true);
+    try {
+      final (from, to) = _dates;
+      final d = await ExpenseApi.instance.list(
+          from: from,
+          to: to,
+          headId: _headId,
+          accountId: _accountId,
+          includeCancelled: _showCancelled,
+          page: _page + 1,
+          size: _pageSize);
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _items.addAll(d.items);
+        _page++;
+        _hasMore = d.hasMore;
+      });
+    } on ApiException catch (e) {
+      if (mounted) showToast(e.message, 'error');
+    } catch (_) {
+      if (mounted) showToast(gt('Could not load more expenses.'), 'error');
+    }
+    if (mounted) setState(() => _loadingMore = false);
+  }
+
+  Future<void> _pickRange() async {
+    final now = istNow();
+    final today = DateTime(now.year, now.month, now.day);
+    final r = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(today.year - 5),
+      lastDate: today,
+      initialDateRange: _custom ?? DateTimeRange(start: today.subtract(const Duration(days: 6)), end: today),
+    );
+    if (r == null || !mounted) return;
+    _range = 'CUSTOM';
+    _custom = r;
+    _load();
+  }
+
   Future<void> _add() async {
     final ok = await showAppSheet<bool>(
       context: context,
       title: gt('Add expense'),
-      sub: gt('It comes off the cash or bank balance at once'),
+      sub: gt('It comes off the chosen account (cash, bank, UPI, card machine or gateway) at once'),
       builder: (_) => _ExpenseForm(heads: _heads.where((h) => h.active).toList()),
     );
     if (ok == true) _load();
@@ -151,6 +231,7 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
   @override
   Widget build(BuildContext context) {
     final d = _data;
+    final accounts = BankStore.instance.active(const ['CASH', 'BANK', 'UPI', 'CARD_TERMINAL', 'GATEWAY']);
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
@@ -177,19 +258,44 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
                     children: [
                       ChipRail(children: [
                         for (final r in const [('TODAY', 'Today'), ('MONTH', 'This month'), ('30D', 'Last 30 days'), ('ALL', 'All')]) ...[
-                          AppChip(r.$2, small: true, selected: _range == r.$1, onTap: () {
+                          AppChip(gt(r.$2), small: true, selected: _range == r.$1, onTap: () {
                             _range = r.$1;
                             _load();
                           }),
                           const SizedBox(width: 6),
                         ],
-                        AppChip(_showCancelled ? 'Hide cancelled' : 'Show cancelled', small: true, selected: _showCancelled, onTap: () {
+                        AppChip(
+                            _range == 'CUSTOM' && _custom != null
+                                ? '${_day(_custom!.start)} – ${_day(_custom!.end)}'
+                                : gt('Pick dates'),
+                            small: true,
+                            selected: _range == 'CUSTOM',
+                            onTap: _pickRange),
+                        const SizedBox(width: 6),
+                        AppChip(_showCancelled ? gt('Hide cancelled') : gt('Show cancelled'), small: true, selected: _showCancelled, onTap: () {
                           _showCancelled = !_showCancelled;
                           _load();
                         }),
                         const SizedBox(width: 6),
-                        AppChip('Manage heads', small: true, selected: false, onTap: _manageHeads),
+                        AppChip(gt('Manage heads'), small: true, selected: false, onTap: _manageHeads),
                       ]),
+                      if (accounts.length > 1 || _accountId != null) ...[
+                        const SizedBox(height: 8),
+                        ChipRail(children: [
+                          AppChip(gt('All accounts'), small: true, selected: _accountId == null, onTap: () {
+                            _accountId = null;
+                            _load();
+                          }),
+                          const SizedBox(width: 6),
+                          for (final a in accounts) ...[
+                            AppChip('${kindLabel(a.kind)}: ${a.name}', small: true, selected: _accountId == a.id, onTap: () {
+                              _accountId = _accountId == a.id ? null : a.id;
+                              _load();
+                            }),
+                            const SizedBox(width: 6),
+                          ],
+                        ]),
+                      ],
                       const SizedBox(height: 12),
                       if (_loading && d == null)
                         const SkeletonRows(rows: 5)
@@ -198,9 +304,17 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
                       else if (d != null) ...[
                         CardPanel(
                           title: '${gt('Total')} ${_rs(d.totalPaise)}',
-                          child: d.byHead.isEmpty
+                          child: d.byHead.isEmpty && _headId == null
                               ? Text(gt('No expenses in this period.'), style: _t(13, FontWeight.w600, AppColors.ink3))
                               : Wrap(spacing: 8, runSpacing: 8, children: [
+                                  // always offered while a head filter is on, so
+                                  // the filter can be cleared even when the
+                                  // totals only list the chosen head
+                                  if (_headId != null)
+                                    AppChip(gt('All heads'), small: true, selected: false, onTap: () {
+                                      _headId = null;
+                                      _load();
+                                    }),
                                   for (final h in d.byHead)
                                     AppChip('${h.headName} ${_rs(h.totalPaise)}', small: true, selected: _headId == h.headId, onTap: () {
                                       _headId = _headId == h.headId ? null : h.headId;
@@ -209,18 +323,21 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
                                 ]),
                         ),
                         const SizedBox(height: 12),
-                        if (d.items.isEmpty)
+                        if (_items.isEmpty)
                           EmptyState(
                             icon: 'info',
                             title: gt('No expenses yet'),
-                            copy: gt('Add rent, electricity, salary or any other money paid out. Pick whether it was paid from cash or a bank account.'),
+                            copy: gt('Add rent, electricity, salary or any other money paid out. Pick where it was paid from: cash, a bank, UPI, a card machine or online payments.'),
                           ),
-                        for (final e in d.items) _row(e),
-                        if (d.hasMore)
+                        for (final e in _items) _row(e),
+                        if (_hasMore)
                           Padding(
                             padding: const EdgeInsets.all(8),
-                            child: Text(gt('Showing the latest 50. Narrow the period to see older ones.'),
-                                style: _t(12, FontWeight.w600, AppColors.ink3)),
+                            child: AppButton(gt('Load more'),
+                                variant: BtnVariant.secondary,
+                                block: true,
+                                loading: _loadingMore,
+                                onTap: _loadingMore ? null : _loadMore),
                           ),
                       ],
                     ],
@@ -253,7 +370,7 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
             Text(
               [
                 when,
-                '${e.accountKind == 'CASH' ? gt('Cash') : gt('Bank')}: ${e.accountName}',
+                '${kindLabel(e.accountKind)}: ${e.accountName}',
                 if (e.reference.isNotEmpty) e.reference,
                 if (e.note.isNotEmpty) e.note,
                 if (e.cancelled) '${gt('Cancelled')}: ${e.voidReason ?? ''}',
@@ -423,7 +540,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = BankStore.instance.active(const ['CASH', 'BANK']);
+    final accounts = BankStore.instance.active(const ['CASH', 'BANK', 'UPI', 'CARD_TERMINAL', 'GATEWAY']);
     final d = _date;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
@@ -445,11 +562,11 @@ class _ExpenseFormState extends State<_ExpenseForm> {
           if (!BankStore.instance.accountsLoaded)
             const LinearProgressIndicator(minHeight: 2)
           else if (accounts.isEmpty)
-            Hint(gt('No cash or bank account is set up. Add one under Bank and settlements > Accounts.'))
+            Hint(gt('No money account is switched on. Add or switch one on under Bank and settlements > Accounts.'))
           else
             Wrap(spacing: 8, runSpacing: 8, children: [
               for (final a in accounts)
-                AppChip('${a.kind == 'CASH' ? gt('Cash') : gt('Bank')}: ${a.name}',
+                AppChip('${kindLabel(a.kind)}: ${a.name}',
                     small: true, selected: _accountId == a.id, onTap: () => setState(() => _accountId = a.id)),
             ]),
           _error('moneyAccountId'),
@@ -534,6 +651,34 @@ class _HeadsBodyState extends State<_HeadsBody> {
     }
   }
 
+  Future<void> _rename(ExpenseHead h) async {
+    final c = TextEditingController(text: h.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(gt('Rename expense head')),
+        content: TextField(
+            controller: c,
+            maxLength: 60,
+            autofocus: true,
+            decoration: InputDecoration(labelText: gt('Name'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(gt('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(gt('Save'))),
+        ],
+      ),
+    );
+    c.dispose();
+    if (name == null || name.isEmpty || name == h.name) return;
+    try {
+      await ExpenseApi.instance.updateHead(h.id, name: name);
+      showToast(gt('Head renamed'), 'success');
+      _load();
+    } on ApiException catch (e) {
+      showToast(e.message, 'error');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final heads = _heads;
@@ -551,14 +696,23 @@ class _HeadsBodyState extends State<_HeadsBody> {
             const SkeletonRows(rows: 4)
           else
             for (final h in heads)
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(h.name, style: _t(14, FontWeight.w700, h.active ? AppColors.ink : AppColors.ink3)),
-                subtitle: Text(h.active ? gt('Offered when adding an expense') : gt('Switched off'),
-                    style: _t(12, FontWeight.w600, AppColors.ink3)),
-                value: h.active,
-                onChanged: (_) => _toggle(h),
-              ),
+              Row(children: [
+                IconButton(
+                  tooltip: gt('Rename'),
+                  icon: const Icon(Icons.edit_outlined, size: 19, color: AppColors.ink3),
+                  onPressed: () => _rename(h),
+                ),
+                Expanded(
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(h.name, style: _t(14, FontWeight.w700, h.active ? AppColors.ink : AppColors.ink3)),
+                    subtitle: Text(h.active ? gt('Offered when adding an expense') : gt('Switched off'),
+                        style: _t(12, FontWeight.w600, AppColors.ink3)),
+                    value: h.active,
+                    onChanged: (_) => _toggle(h),
+                  ),
+                ),
+              ]),
         ]),
       ),
     );

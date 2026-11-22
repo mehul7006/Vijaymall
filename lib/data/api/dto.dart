@@ -831,6 +831,11 @@ class ShopSettingDto {
   /// (admin setting whatsapp.billsEnabled).
   bool whatsappBillsEnabled = false;
 
+  /// `GET /pos/shop`: a non-cash supplier payment / refund must name the
+  /// bank account when several are active (true when the server does not
+  /// say). False: the server falls back to the default account.
+  bool bankRequireAccount = true;
+
   /// Free-text shop blurb shown on the storefront (backend: max 500 chars).
   String? details;
 
@@ -900,6 +905,7 @@ class ShopSettingDto {
         roundOffMode = j['roundOffMode']?.toString(),
         autoPrintPaymentSlip = j['autoPrintPaymentSlip'] as bool? ?? true,
         whatsappBillsEnabled = j['whatsappBillsEnabled'] as bool? ?? false,
+        bankRequireAccount = j['bankRequireAccount'] as bool? ?? true,
         details = j['details']?.toString(),
         logoUrl = j['logoUrl']?.toString(),
         openHours = j['openHours']?.toString(),
@@ -2172,6 +2178,10 @@ class DayCloseDto {
   final int openingPaise;
   final int cashInPaise;
   final int cashOutPaise;
+
+  /// Cash added (+) or taken out (−) between shifts; expected closing =
+  /// opening + betweenShifts + cash in − cash out.
+  final int betweenShiftsPaise;
   final int expectedClosingPaise;
   final int? countedPaise;
   final int? variancePaise;
@@ -2193,6 +2203,7 @@ class DayCloseDto {
         openingPaise = _dcInt((j['drawer'] as Map?)?['openingPaise']),
         cashInPaise = _dcInt((j['drawer'] as Map?)?['cashInPaise']),
         cashOutPaise = _dcInt((j['drawer'] as Map?)?['cashOutPaise']),
+        betweenShiftsPaise = _dcInt((j['drawer'] as Map?)?['betweenShiftsPaise']),
         expectedClosingPaise = _dcInt((j['drawer'] as Map?)?['expectedClosingPaise']),
         countedPaise = ((j['drawer'] as Map?)?['countedPaise'] as num?)?.toInt(),
         variancePaise = ((j['drawer'] as Map?)?['variancePaise'] as num?)?.toInt(),

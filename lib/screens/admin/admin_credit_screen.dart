@@ -22,6 +22,7 @@ import '../../widgets/panels.dart';
 import '../../widgets/period_picker.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
+import 'pos_extras.dart' show showPosCollectCreditSheet;
 
 String _rs(int paise) {
   final neg = paise < 0;
@@ -833,6 +834,18 @@ class _DetailBodyState extends State<_DetailBody> {
                         _kv(gt('Available'), _rs(a.availablePaise)),
                         if (a.blocked)
                           Hint(gt('This customer is blocked: no credit sales until they are unblocked.')),
+                        if (a.balancePaise > 0 && (a.mobile ?? '').isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          AppButton(gt('Collect payment'),
+                              block: true,
+                              onTap: _busy
+                                  ? null
+                                  : () async {
+                                      await showPosCollectCreditSheet(context,
+                                          mobile: a.mobile);
+                                      if (mounted) _load();
+                                    }),
+                        ],
                       ],
                       const SizedBox(height: 12),
                       AppField(

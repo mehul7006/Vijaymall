@@ -17,6 +17,7 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
 import '../../state/gu_strings.dart';
+import 'admin_product_group_sheet.dart';
 
 /// `#/admin/inventory` — searchable catalogue with category chips + add FAB.
 ///
@@ -448,7 +449,7 @@ class _InventoryList extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: Column(
           children: [
-            const TableHeadRow(cols, leading: 50, trailing: 118),
+            const TableHeadRow(cols, leading: 50, trailing: 156),
             for (var i = 0; i < list.length; i++)
               _tableRow(context, list[i], i == list.length - 1, cell),
           ],
@@ -511,7 +512,7 @@ class _InventoryList extends StatelessWidget {
             ),
           ),
           SizedBox(
-            width: 118,
+            width: 156,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
@@ -528,6 +529,13 @@ class _InventoryList extends StatelessWidget {
                     iconSize: 15,
                     onTap: () => go('/admin/product/${p.id}')),
                 const SizedBox(width: 4),
+                if (_groupVariantId(p) != null) ...[
+                  IconBtn('settings',
+                      size: 34,
+                      iconSize: 15,
+                      onTap: () => _editGroup(context, state, p)),
+                  const SizedBox(width: 4),
+                ],
                 IconBtn('trash',
                     size: 34,
                     iconSize: 15,
@@ -540,6 +548,22 @@ class _InventoryList extends StatelessWidget {
     );
   }
 }
+/// A backend pack id of [p] (any pack names the whole product group).
+String? _groupVariantId(Product p) {
+  for (final v in p.variants) {
+    if ((v.backendId ?? '').isNotEmpty) return v.backendId;
+  }
+  return null;
+}
+
+/// Quick edit of what all packs share (`PUT /admin/product-groups/{id}`).
+Future<void> _editGroup(BuildContext context, AppState state, Product p) async {
+  final id = _groupVariantId(p);
+  if (id == null) return;
+  final saved = await showProductGroupEditSheet(context, id);
+  if (saved) await state.refreshAdminProducts();
+}
+
 Future<void> _confirmDeleteProduct(
     BuildContext context, AppState state, Product product) async {
   final ok = await showDialog<bool>(

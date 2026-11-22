@@ -5,6 +5,7 @@ import '../../data/api/api_exception.dart';
 import '../../data/api/bank_dto.dart';
 import '../../data/bank_store.dart';
 import '../../data/ist.dart';
+import '../../data/purchase_file_view.dart' show downloadBytes;
 import '../../data/validators.dart';
 import '../../nav/nav.dart';
 import '../../state/gu_strings.dart';
@@ -588,6 +589,34 @@ class _AccountBookViewState extends State<AccountBookView> {
     }
   }
 
+  bool _exporting = false;
+
+  /// Downloads the book of the chosen period as CSV
+  /// (`GET /admin/money-accounts/{id}/book.csv`).
+  Future<void> _exportCsv() async {
+    if (_range.error != null) {
+      showToast(_range.error!, 'error');
+      return;
+    }
+    setState(() => _exporting = true);
+    try {
+      final bytes = await BankStore.instance.api
+          .bookCsv(widget.accountId, from: _range.fromText, to: _range.toText);
+      final name = (BankStore.instance.byId(widget.accountId)?.name ?? 'account')
+          .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-');
+      final ok = downloadBytes(bytes,
+          'book-$name-${_range.fromText}-${_range.toText}.csv',
+          'text/csv;charset=utf-8');
+      showToast(ok ? gt('CSV file downloaded') : gt('Could not download the file here.'),
+          ok ? 'success' : 'error');
+    } on ApiException catch (e) {
+      showToast(gt(e.message), 'error');
+    } catch (_) {
+      showToast(gt('Could not download the book.'), 'error');
+    }
+    if (mounted) setState(() => _exporting = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final b = _book;
@@ -614,6 +643,12 @@ class _AccountBookViewState extends State<AccountBookView> {
               const SizedBox(height: 10),
               AppButton('Add manual entry',
                   icon: 'plus', block: true, onTap: _addEntry),
+              const SizedBox(height: 8),
+              AppButton(gt('Export CSV'),
+                  variant: BtnVariant.secondary,
+                  block: true,
+                  loading: _exporting,
+                  onTap: _exporting ? null : _exportCsv),
             ],
           ),
         ),
@@ -638,8 +673,7 @@ class _AccountBookViewState extends State<AccountBookView> {
         else if (b != null) ...[
           for (final r in b.lines.items) _row(r),
           BankPager(page: b.lines, onPage: (n) => _load(page: n)),
-          const BankInfoLine(
-              'Balances are worked out by the server. Supplier payments on purchases are not in any book yet.'),
+          const BankInfoLine('Balances are worked out by the server.'),
         ],
       ],
     );
@@ -655,10 +689,16 @@ class _AccountBookViewState extends State<AccountBookView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(r.description.isEmpty ? _typeLabel(r.type) : r.description,
+                Text(r.description.isEmpty ? _lineLabel(r) : r.description,
                     style: bankStyle(13.5, FontWeight.w800, AppColors.ink)),
                 const SizedBox(height: 3),
-                Text('${bankWhen(r.at)} · ${_typeLabel(r.type)}${r.sourceType.isEmpty ? '' : ' · ${_sourceLabel(r.sourceType)}'}',
+                Text(
+                    [
+                      bankWhen(r.at),
+                      _lineLabel(r),
+                      // an ENTRY's label already is its source
+                      if (r.sourceType.isNotEmpty && r.type != 'ENTRY') _sourceLabel(r.sourceType),
+                    ].join(' · '),
                     style: bankStyle(11.5, FontWeight.w600, AppColors.ink3)),
               ],
             ),
@@ -678,6 +718,18 @@ class _AccountBookViewState extends State<AccountBookView> {
         ],
       ),
     );
+  }
+
+  /// The label of a book line: an ENTRY made by an expense, a credit
+  /// repayment, a supplier payment ... is named after that source; only an
+  /// ENTRY with no source is a manual entry.
+  String _lineLabel(BookRow r) {
+    if (r.type == 'ENTRY') {
+      return r.sourceType.isEmpty || r.sourceType == 'MANUAL'
+          ? gt('Manual entry')
+          : _sourceLabel(r.sourceType);
+    }
+    return _typeLabel(r.type);
   }
 
   String _typeLabel(String t) {
@@ -709,8 +761,9 @@ class _AccountBookViewState extends State<AccountBookView> {
         'CREDIT_REPAYMENT' => gt('Credit repayment'),
         'EXPENSE' => gt('Expense'),
         'EXPENSE_VOID' => gt('Expense cancelled'),
+        'PAYMENT' => gt('Payment'),
         'MANUAL' => gt('Manual entry'),
-        _ => s,
+        _ => s.replaceAll('_', ' ').toLowerCase(),
       };
 }
 

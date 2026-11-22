@@ -51,6 +51,10 @@ class GstHsnRow {
   /// `acceptedForBilling` when the server states it on the row, else null.
   final bool? acceptedForBilling;
 
+  /// Gujarati name (admin edit form) and whether the row is switched on.
+  final String nameGu;
+  final bool active;
+
   const GstHsnRow({
     this.rowId = '',
     required this.hsn,
@@ -72,6 +76,8 @@ class GstHsnRow {
     this.matchedName = '',
     this.score = 0,
     this.acceptedForBilling,
+    this.nameGu = '',
+    this.active = true,
   });
 
   factory GstHsnRow.fromJson(Map<String, dynamic> j) {
@@ -97,6 +103,8 @@ class GstHsnRow {
       matchedName: _str(j['matchedName']),
       score: _num(j['score']) ?? 0,
       acceptedForBilling: _bool(j['acceptedForBilling']),
+      nameGu: _str(j['nameGu']),
+      active: _bool(j['active']) ?? true,
     );
   }
 

@@ -1185,7 +1185,7 @@ class _ConfigTabState extends State<_ConfigTab> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final t in const ['razorpay', 'fcm', 'sms', 'email'])
+              for (final t in const ['razorpay', 'fcm', 'sms', 'email', 'whatsapp'])
                 AppButton('Test $t',
                     size: BtnSize.sm,
                     variant: BtnVariant.secondary,

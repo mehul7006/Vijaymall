@@ -435,6 +435,7 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
   SupplierDto? _s;
   StatementDto? _st;
   List<SupplierRefundDto> _refunds = const [];
+  List<SupplierCreditNoteDto> _notes = const [];
   bool _loading = true, _busy = false;
   String? _error;
   String? _from, _to;
@@ -457,12 +458,17 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
         api.supplier(widget.id),
         api.statement(widget.id, from: _from, to: _to, page: _page, size: 20),
         api.refunds(widget.id).catchError((_) => <SupplierRefundDto>[]),
+        api
+            .creditNotes(widget.id, size: 50)
+            .then((p) => p.items)
+            .catchError((_) => <SupplierCreditNoteDto>[]),
       ]);
       if (!mounted) return;
       setState(() {
         _s = r[0] as SupplierDto;
         _st = r[1] as StatementDto;
         _refunds = r[2] as List<SupplierRefundDto>;
+        _notes = r[3] as List<SupplierCreditNoteDto>;
         _loading = false;
       });
     } catch (e) {
@@ -599,6 +605,20 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
                   ),
                   const SizedBox(height: 12),
                   _statement(),
+                  if (_notes.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    CardPanel(
+                      title: gt('Credit notes'),
+                      child: Column(children: [
+                        for (final n in _notes)
+                          PKv(
+                              '${n.number.isEmpty ? '-' : n.number} · ${pDate(n.date.isEmpty ? n.createdAt : n.date)}'
+                              '${n.invoiceNo.isEmpty ? '' : ' · ${n.invoiceNo}'}'
+                              ' · ${gt('used')} ${pRs(n.usedPaise)} · ${gt('left')} ${pRs(n.availablePaise)}',
+                              pRs(n.amountPaise)),
+                      ]),
+                    ),
+                  ],
                   if (_refunds.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     CardPanel(
@@ -763,7 +783,7 @@ class _RefundFormState extends State<_RefundForm> {
             'amountPaise': p,
             'mode': _mode,
             if (_ref.text.trim().isNotEmpty) 'reference': _ref.text.trim(),
-            if (isBankMode(_mode) && _accountId != null) 'moneyAccountId': _accountId,
+            if (BankAccountPick.accountFor(_mode, _accountId) != null) 'moneyAccountId': _accountId,
           },
           _key);
       if (mounted) Navigator.of(context).pop(true);
@@ -806,8 +826,8 @@ class _RefundFormState extends State<_RefundForm> {
         onChanged: (v) => setState(() => _mode = v),
       ),
       if (_fe(_err, 'mode') != null) PNote(_fe(_err, 'mode')!, error: true),
-      if (isBankMode(_mode))
-        BankAccountPick(
+      BankAccountPick(
+          mode: _mode,
           value: _accountId,
           onChanged: (v) => setState(() => _accountId = v),
           error: _fe(_err, 'moneyAccountId'),

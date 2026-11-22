@@ -285,6 +285,20 @@ class PurchaseReturnDto {
       reason, createdAt;
   final int taxablePaise, cgstPaise, sgstPaise, igstPaise, cessPaise, totalPaise;
   final List<ReturnLineDto> items;
+
+  /// How the return was settled: CREDIT_NOTE (kept as credit for the next
+  /// payment) or the mode the supplier paid it back in (CASH, UPI, BANK...).
+  final String settleMode;
+
+  /// Taken off what the delivery still owed; null for old debit notes.
+  final int? dueReducedPaise;
+
+  /// Paid back by the supplier at once.
+  final int refundedPaise;
+
+  /// Kept as credit for the next payment; null for old debit notes.
+  final int? creditKeptPaise;
+
   PurchaseReturnDto.fromJson(Map<String, dynamic> j)
       : id = _s(j['id']),
         purchaseId = _s(j['purchaseId']),
@@ -300,7 +314,11 @@ class PurchaseReturnDto {
         igstPaise = _i(j['igstPaise']),
         cessPaise = _i(j['cessPaise']),
         totalPaise = _i(j['totalPaise']),
-        items = _l(j['items']).map(ReturnLineDto.fromJson).toList();
+        items = _l(j['items']).map(ReturnLineDto.fromJson).toList(),
+        settleMode = _s(j['settleMode']).isEmpty ? 'CREDIT_NOTE' : _s(j['settleMode']),
+        dueReducedPaise = (j['dueReducedPaise'] as num?)?.toInt(),
+        refundedPaise = _i(j['refundedPaise']),
+        creditKeptPaise = (j['creditKeptPaise'] as num?)?.toInt();
 }
 
 class StatementRowDto {
@@ -342,6 +360,23 @@ class SupplierRefundDto {
         amountPaise = _i(j['amountPaise']),
         creditPaise = _i(j['creditPaise']),
         balancePaise = _i(j['balancePaise']);
+}
+
+/// `GET /admin/suppliers/{id}/credit-notes` row: a debit note (the
+/// supplier's credit note) and how much of it is used / still available.
+class SupplierCreditNoteDto {
+  final String id, number, date, createdAt, purchaseId, invoiceNo;
+  final int amountPaise, usedPaise, availablePaise;
+  SupplierCreditNoteDto.fromJson(Map<String, dynamic> j)
+      : id = _s(j['id']),
+        number = _s(j['number']),
+        date = _s(j['date']),
+        createdAt = _s(j['createdAt']),
+        purchaseId = _s(j['purchaseId']),
+        invoiceNo = _s(j['invoiceNo']),
+        amountPaise = _i(j['amountPaise']),
+        usedPaise = _i(j['usedPaise']),
+        availablePaise = _i(j['availablePaise']);
 }
 
 class RegisterRowDto {

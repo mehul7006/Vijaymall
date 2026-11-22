@@ -43,6 +43,26 @@ class BankStore extends ChangeNotifier {
     }
   }
 
+  /// Shop rule `bankRequireAccount` (`GET /pos/shop`): a payment through a
+  /// bank must name the account when several are active. True until the
+  /// server says otherwise (and when it does not send the field).
+  bool requireAccount = true;
+  bool _ruleLoaded = false;
+
+  Future<void> loadAccountRule({bool force = false}) async {
+    if (_ruleLoaded && !force) return;
+    _ruleLoaded = true;
+    try {
+      final s = await Api.instance.pos.getShop();
+      if (s.bankRequireAccount != requireAccount) {
+        requireAccount = s.bankRequireAccount;
+        notifyListeners();
+      }
+    } catch (_) {
+      _ruleLoaded = false; // keep the safe default, try again next time
+    }
+  }
+
   Future<void> refreshBadge() async {
     try {
       final n = await api.openExceptionCount();

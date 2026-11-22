@@ -142,6 +142,16 @@ class _BankMachinesTabState extends State<BankMachinesTab> {
           alignment: Alignment.centerLeft,
           child: AppLink('Open Paytm settings', onTap: () => go('/admin/system?tab=config')),
         ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: AppLink('Paytm notifications log',
+              onTap: () => showAppSheet<void>(
+                    context: context,
+                    title: gt('Paytm notifications'),
+                    sub: gt('What Paytm sent to the shop, newest first'),
+                    builder: (_) => const _PaytmLog(),
+                  )),
+        ),
         const SizedBox(height: 12),
         if (_loading && p == null)
           const SkeletonRows(rows: 2)
@@ -349,6 +359,133 @@ class _MachineFormState extends State<_MachineForm> {
             block: true, loading: _busy, onTap: _busy ? null : _save),
         const SizedBox(height: 8),
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Paytm notifications log (read only)
+// ---------------------------------------------------------------------------
+
+/// `GET /admin/payments/paytm-notifications`: every notification Paytm sent,
+/// newest first, with a filter for the ones refused for a bad checksum.
+class _PaytmLog extends StatefulWidget {
+  const _PaytmLog();
+
+  @override
+  State<_PaytmLog> createState() => _PaytmLogState();
+}
+
+class _PaytmLogState extends State<_PaytmLog> {
+  BankPage<PaytmNotificationRow>? _page;
+  int _pageNo = 0;
+  bool? _verified; // null = all, false = refused only
+  bool _loading = true;
+  String? _error;
+  int _gen = 0;
+  final Set<String> _open = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({int? page}) async {
+    final gen = ++_gen;
+    setState(() {
+      _loading = true;
+      _error = null;
+      if (page != null) _pageNo = page;
+    });
+    try {
+      final r = await BankStore.instance.api
+          .paytmNotifications(verified: _verified, page: _pageNo, size: 20);
+      if (!mounted || gen != _gen) return;
+      setState(() {
+        _page = r;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || gen != _gen) return;
+      setState(() {
+        _error = bankError(e);
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _page;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            AppChip(gt('All'), small: true, selected: _verified == null, onTap: () {
+              _verified = null;
+              _load(page: 0);
+            }),
+            AppChip(gt('Refused (bad checksum)'), small: true, selected: _verified == false, onTap: () {
+              _verified = false;
+              _load(page: 0);
+            }),
+          ]),
+          const SizedBox(height: 10),
+          if (_loading && p == null)
+            const SkeletonRows(rows: 3)
+          else if (_error != null)
+            ErrorRetry(message: _error!, onRetry: _load)
+          else if (p != null && p.items.isEmpty)
+            EmptyState(
+                icon: 'bell',
+                title: gt('No notifications'),
+                copy: gt('Paytm has not sent anything to the shop yet.'))
+          else if (p != null) ...[
+            for (final n in p.items) _row(n),
+            BankPager(page: p, onPage: (x) => _load(page: x)),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Widget _row(PaytmNotificationRow n) {
+    final open = _open.contains(n.id);
+    return BankCard(
+      onTap: n.raw.isEmpty
+          ? null
+          : () => setState(() => open ? _open.remove(n.id) : _open.add(n.id)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(
+                [n.kind, if (n.status.isNotEmpty) n.status].join(' · '),
+                style: bankStyle(13.5, FontWeight.w800, AppColors.ink)),
+          ),
+          if (n.amountPaise != null)
+            Text(bankMoney(n.amountPaise!), style: bankStyle(13.5, FontWeight.w800, AppColors.ink)),
+        ]),
+        const SizedBox(height: 3),
+        Text(
+            [
+              bankWhen(DateTime.tryParse(n.receivedAt)),
+              if (n.orderId.isNotEmpty) '${gt('Order')} ${n.orderId}',
+              if (n.txnId.isNotEmpty) '${gt('Txn')} ${n.txnId}',
+              if (n.applied.isNotEmpty) n.applied,
+              if (n.linkedType.isNotEmpty) n.linkedType,
+            ].join(' · '),
+            style: bankStyle(11.5, FontWeight.w600, AppColors.ink3)),
+        if (!n.verified)
+          Text(gt('Refused: the checksum did not match'),
+              style: bankStyle(11.5, FontWeight.w700, AppColors.red)),
+        if (open) ...[
+          const SizedBox(height: 6),
+          SelectableText(n.raw,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: AppColors.ink2)),
+        ],
+      ]),
     );
   }
 }

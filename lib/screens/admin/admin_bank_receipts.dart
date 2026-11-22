@@ -15,6 +15,7 @@ import '../../widgets/payer_detail.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import 'admin_bank_common.dart';
+import 'pos_extras.dart' show PosWhatsAppBill, showPosBillSheet;
 
 /// Receipts section: summary, all receipts, per-account report, fees report
 /// and the payment channels overview.
@@ -349,11 +350,27 @@ class _ReceiptListViewState extends State<_ReceiptListView> {
         return;
       }
       if (!mounted) return;
+      final mobile = sales.first.customerMobile;
       await showAppSheet<void>(
         context: context,
         title: invoiceNo,
         sub: 'Counter bill: how it was paid',
-        builder: (_) => PayerDetail.sale(id),
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              PayerDetail.sale(id),
+              const SizedBox(height: 12),
+              PosWhatsAppBill(saleId: id, mobile: mobile),
+              const SizedBox(height: 8),
+              AppButton(gt('Receipt'),
+                  variant: BtnVariant.secondary,
+                  block: true,
+                  onTap: () => showPosBillSheet(ctx,
+                      saleId: id, invoiceNo: invoiceNo, mobile: mobile)),
+            ]),
+          ),
+        ),
       );
     } catch (e) {
       showToast(bankError(e), 'error');

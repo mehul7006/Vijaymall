@@ -24,7 +24,7 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
-import 'pos_day_close.dart' show OpeningCashForm, showDayCloseReport;
+import 'pos_day_close.dart' show OpeningCashForm, ShiftSummaryPanel, showDayCloseReport;
 
 String _rs(int paise) {
   final a = paise.abs();
@@ -343,13 +343,14 @@ Future<void> showPosReturnSheet(BuildContext context) => showAppSheet<void>(
     );
 
 /// Till action: collect a payment against a customer's udhar
-/// (`/pos/credit/account|ledger|payments`).
-Future<void> showPosCollectCreditSheet(BuildContext context) =>
+/// (`/pos/credit/account|ledger|payments`). With [mobile] the customer is
+/// looked up straight away (the admin Credit screen's "Collect payment").
+Future<void> showPosCollectCreditSheet(BuildContext context, {String? mobile}) =>
     showAppSheet<void>(
       context: context,
       title: gt('Collect credit payment'),
       sub: gt('Customer pays back what they owe'),
-      builder: (_) => const _CollectBody(),
+      builder: (_) => _CollectBody(mobile: mobile),
     );
 
 /// Till action: open / close the cash-drawer shift
@@ -466,7 +467,16 @@ class _ShiftBodyState extends State<_ShiftBody> {
                         children: [
                           _kv(gt('Opened'), (s.openedAt ?? '').replaceFirst('T', ' ').split('.').first),
                           _kv(gt('Opening float'), _rs(s.openingFloatPaise)),
-                          _kv(gt('Cash expected now'), _rs(s.expectedCashPaise)),
+                          _kv(gt('Cash that should be in the drawer'), _rs(s.expectedCashPaise)),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(
+                              color: AppColors.navyTint,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: ShiftSummaryPanel(key: ValueKey('sum-${s.id}-${s.expectedCashPaise}')),
+                          ),
                           const SizedBox(height: 10),
                           AppField(
                             label: gt('Cash counted (Rs)'),
@@ -908,6 +918,16 @@ class _ReturnBodyState extends State<_ReturnBody> {
             child: Text('${sale.invoiceNo ?? ''} - ${_rs(sale.totalPaise)}',
                 style: _h),
           ),
+          if (sale.id != null) ...[
+            AppButton(gt('Bill / WhatsApp'),
+                size: BtnSize.xs,
+                variant: BtnVariant.secondary,
+                onTap: () => showPosBillSheet(context,
+                    saleId: sale.id!,
+                    invoiceNo: sale.invoiceNo,
+                    mobile: sale.customerMobile)),
+            const SizedBox(width: 6),
+          ],
           AppButton(gt('Change'),
               size: BtnSize.xs,
               variant: BtnVariant.secondary,
@@ -1191,14 +1211,16 @@ class _ReturnBodyState extends State<_ReturnBody> {
 // ---------------------------------------------------------------------------
 
 class _CollectBody extends StatefulWidget {
-  const _CollectBody();
+  const _CollectBody({this.mobile});
+
+  final String? mobile;
 
   @override
   State<_CollectBody> createState() => _CollectBodyState();
 }
 
 class _CollectBodyState extends State<_CollectBody> {
-  final _mobile = TextEditingController();
+  late final _mobile = TextEditingController(text: widget.mobile ?? '');
   final _amount = TextEditingController();
   final _ref = TextEditingController();
   final _note = TextEditingController();
@@ -1210,6 +1232,54 @@ class _CollectBodyState extends State<_CollectBody> {
   bool _busy = false;
   String _fp = '';
   String _key = '';
+
+  /// The till's money channels (`GET /pos/payment-channels`), one entry per
+  /// account for each mode, and the account picked per mode.
+  List<PayChannelDto> _channels = const [];
+  final Map<String, String> _chosen = {};
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadChannels());
+    if ((widget.mobile ?? '').trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _lookup();
+      });
+    }
+  }
+
+  Future<void> _loadChannels() async {
+    final (list, _) = await posTry((api) => api.paymentChannels());
+    if (!mounted || list == null) return;
+    setState(() {
+      _channels = list;
+      for (final m in const ['CASH', 'UPI', 'CARD']) {
+        final of = _accountsOf(m);
+        if (of.any((c) => c.moneyAccountId == _chosen[m])) continue;
+        if (of.length == 1) {
+          // exactly one account fits: preselect it
+          _chosen[m] = of.first.moneyAccountId ?? '';
+        } else {
+          // several: the cashier must pick (no silent default)
+          _chosen.remove(m);
+        }
+      }
+    });
+  }
+
+  /// One channel per money account for [mode] (a till channel list can carry
+  /// the same account twice, e.g. two terminals on one bank account).
+  List<PayChannelDto> _accountsOf(String mode) {
+    final seen = <String>{};
+    return [
+      for (final c in _channels)
+        if (c.mode == mode &&
+            (c.moneyAccountId ?? '').isNotEmpty &&
+            seen.add(c.moneyAccountId!))
+          c,
+    ];
+  }
 
   String _keyFor(String fp) {
     if (fp != _fp) {
@@ -1252,6 +1322,13 @@ class _CollectBodyState extends State<_CollectBody> {
       return;
     }
     final ref = _ref.text.trim();
+    final accounts = _accountsOf(_mode);
+    final accountId = _chosen[_mode];
+    if (accounts.length > 1 && (accountId == null || accountId.isEmpty)) {
+      setState(() => _modeErr = gt('Choose which account the money goes to'));
+      showToast(gt('Choose which account the money goes to'), 'error');
+      return;
+    }
     setState(() => _busy = true);
     final (rec, err) = await StateScope.read(context).posCollectCredit(
       mobile: _mobile.text.trim(),
@@ -1260,13 +1337,15 @@ class _CollectBodyState extends State<_CollectBody> {
           'mode': _mode,
           'amountPaise': (rupees * 100).round(),
           if (ref.isNotEmpty) 'reference': ref,
+          if (accountId != null && accountId.isNotEmpty)
+            'moneyAccountId': accountId,
         }
       ],
       note: _note.text.trim(),
       // Same payment retried after a timeout re-uses the key (no double
-      // repayment); a different amount/mode/customer gets a fresh one.
-      idempotencyKey:
-          _keyFor('${_mobile.text.trim()}|$_mode|${(rupees * 100).round()}'),
+      // repayment); a different amount/mode/account/customer gets a fresh one.
+      idempotencyKey: _keyFor(
+          '${_mobile.text.trim()}|$_mode|${accountId ?? ''}|${(rupees * 100).round()}'),
     );
     if (!mounted) return;
     setState(() => _busy = false);
@@ -1280,6 +1359,36 @@ class _CollectBodyState extends State<_CollectBody> {
       _modeErr = null;
       _receipt = rec;
     });
+  }
+
+  /// "Money goes to": chips when several accounts take [_mode], a plain line
+  /// when exactly one does (already preselected), nothing when none.
+  List<Widget> _accountPicker() {
+    final list = _accountsOf(_mode);
+    String name(PayChannelDto c) =>
+        c.name.trim().isEmpty ? c.provider : c.name.trim();
+    if (list.isEmpty) return const [];
+    if (list.length == 1) {
+      return [
+        const SizedBox(height: 6),
+        Text('${gt('Money goes to')}: ${name(list.first)}', style: _sub),
+      ];
+    }
+    return [
+      const SizedBox(height: 8),
+      Text(gt('Money goes to'), style: _sub.copyWith(fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final c in list)
+          AppChip(name(c),
+              small: true,
+              selected: _chosen[_mode] == c.moneyAccountId,
+              onTap: () => setState(() {
+                    _chosen[_mode] = c.moneyAccountId ?? '';
+                    _modeErr = null;
+                  })),
+      ]),
+    ];
   }
 
   @override
@@ -1365,6 +1474,7 @@ class _CollectBodyState extends State<_CollectBody> {
                                     _modeErr = null;
                                   })),
                       ]),
+                      ..._accountPicker(),
                       if (_modeErr != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
@@ -1901,6 +2011,33 @@ class _CreditPickerBodyState extends State<_CreditPickerBody> {
 // WhatsApp bill
 // ---------------------------------------------------------------------------
 
+/// A past counter bill: its printable receipt and its WhatsApp message
+/// (status, send / send again). Used from bill history (returns picker,
+/// receipts list) and the admin "WhatsApp bills" screen.
+Future<void> showPosBillSheet(BuildContext context,
+        {required String saleId, String? invoiceNo, String? mobile}) =>
+    showAppSheet<void>(
+      context: context,
+      title: invoiceNo ?? gt('Bill'),
+      sub: gt('Receipt and WhatsApp message'),
+      builder: (ctx) => Padding(
+        padding: _pad(ctx),
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            PosWhatsAppBill(saleId: saleId, mobile: mobile),
+            const SizedBox(height: 12),
+            PosReceiptBox(
+              title: invoiceNo ?? gt('Receipt'),
+              load: (w) async {
+                final (r, _) = await posTry((api) => api.getReceipt(saleId, width: w));
+                return r;
+              },
+            ),
+          ]),
+        ),
+      ),
+    );
+
 /// The bill's WhatsApp message on the receipt screen: where it stands, and a
 /// number field with Send (or Send again). Shown only when the admin has
 /// switched WhatsApp bills on. The server sends a bill with a customer mobile
@@ -1921,6 +2058,10 @@ class _PosWhatsAppBillState extends State<PosWhatsAppBill> {
   bool _busy = false;
   Timer? _poll;
 
+  /// Automatic re-checks left while the message is PENDING; after that the
+  /// cashier gets a "Check again" button instead of endless polling.
+  int _checksLeft = 5;
+
   @override
   void initState() {
     super.initState();
@@ -1940,7 +2081,15 @@ class _PosWhatsAppBillState extends State<PosWhatsAppBill> {
     setState(() => _st = r);
     _poll?.cancel();
     // a queued message usually goes out within seconds: look again shortly
-    if (r['status'] == 'PENDING') _poll = Timer(const Duration(seconds: 4), _load);
+    if (r['status'] == 'PENDING' && _checksLeft > 0) {
+      _checksLeft--;
+      _poll = Timer(const Duration(seconds: 4), _load);
+    }
+  }
+
+  void _checkAgain() {
+    setState(() => _checksLeft = 5);
+    _load();
   }
 
   Future<void> _send() async {
@@ -1960,6 +2109,7 @@ class _PosWhatsAppBillState extends State<PosWhatsAppBill> {
     }
     if (r != null) setState(() => _st = r);
     showToast(gt('Bill queued for WhatsApp'));
+    _checksLeft = 5;
     _load();
   }
 
@@ -1968,12 +2118,25 @@ class _PosWhatsAppBillState extends State<PosWhatsAppBill> {
     final st = _st;
     final status = '${st?['status'] ?? 'NONE'}';
     final to = '${st?['mobile'] ?? ''}';
+    final err = '${st?['error'] ?? ''}'.trim();
+    final attempts = (st?['attempts'] as num?)?.toInt() ?? 0;
+    // a status response without `enabled` comes from an older server: on
+    final enabled = st?['enabled'] != false;
     final (text, color) = switch (status) {
       'SENT' => ('${gt('Sent on WhatsApp to')} $to', AppColors.green),
-      'PENDING' => ('${gt('Sending on WhatsApp to')} $to...', AppColors.ink2),
-      'FAILED' => ('${gt('WhatsApp failed')}: ${st?['error'] ?? ''}', AppColors.red),
-      _ => (gt('Not sent on WhatsApp (no mobile number on the bill)'), AppColors.ink3),
+      'PENDING' => (
+          '${gt('Sending on WhatsApp to')} $to...'
+              '${attempts > 0 ? ' (${gt('attempts')}: $attempts)' : ''}'
+              '${err.isNotEmpty ? '\n${gt('Last error')}: $err' : ''}',
+          err.isNotEmpty ? AppColors.goldInk : AppColors.ink2
+        ),
+      'FAILED' => ('${gt('WhatsApp failed')}: $err', AppColors.red),
+      _ => enabled
+          ? (gt('Not sent on WhatsApp (no mobile number on the bill)'), AppColors.ink3)
+          : (gt('Not sent on WhatsApp (WhatsApp bills are switched off in settings)'),
+              AppColors.ink3),
     };
+    final stalled = status == 'PENDING' && _checksLeft <= 0 && !(_poll?.isActive ?? false);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1984,6 +2147,17 @@ class _PosWhatsAppBillState extends State<PosWhatsAppBill> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(st == null ? gt('Checking WhatsApp...') : text,
             style: TextStyle(fontFamily: AppTheme.uiFont, fontSize: 13, fontWeight: FontWeight.w700, color: color)),
+        if (stalled) ...[
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(
+                child: Text(gt('Still waiting to be sent.'), style: _sub)),
+            AppButton(gt('Check again'),
+                size: BtnSize.sm,
+                variant: BtnVariant.secondary,
+                onTap: _checkAgain),
+          ]),
+        ],
         const SizedBox(height: 8),
         Row(children: [
           Expanded(

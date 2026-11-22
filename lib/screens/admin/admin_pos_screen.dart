@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Stepper;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:qr_flutter/qr_flutter.dart';
@@ -1306,6 +1307,9 @@ class _PosBodyState extends State<_PosBody> {
   Future<void> _autoPrintSlip(AppState state, SaleRecordDto sale) async {
     final id = sale.id;
     if (id == null || !(state.posShop?.autoPrintPaymentSlip ?? true)) return;
+    // No browser print outside the web build: skip quietly (the Receipt
+    // button still offers Copy).
+    if (!kIsWeb) return;
     final w = posReceiptWidth();
     final (r, _) = await posTry((api) => api.getReceipt(id, width: w));
     if (!mounted || r == null) return;

@@ -91,6 +91,8 @@ class _MoreBodyState extends State<_MoreBody> {
                                 '/admin/system?tab=refunds'),
                             _navRow('filter', 'Configuration',
                                 '/admin/system?tab=config'),
+                            _navRow('whatsapp', 'WhatsApp bills',
+                                '/admin/whatsapp-bills'),
                             _navRow('box', 'Caches & logs',
                                 '/admin/system?tab=caches'),
                             _navRow('grid', 'Units', '/admin/units'),
