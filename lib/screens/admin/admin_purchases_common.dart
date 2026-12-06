@@ -315,11 +315,11 @@ String modeLabel(String m) {
 String gstModeLabel(String m) {
   switch (m.toUpperCase()) {
     case 'REGULAR':
-      return gt('Regular (input credit)');
+      return gt('With GST (input credit)');
     case 'COMPOSITION':
       return gt('Composition (tax in cost)');
     case 'NONE':
-      return gt('No GST');
+      return gt('Without GST');
   }
   return m;
 }

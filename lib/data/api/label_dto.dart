@@ -129,6 +129,9 @@ class LabelTemplate {
   bool get isSheet => kind == 'SHEET';
   int get perPage => columns * rows;
 
+  /// A thermal roll with 2 or 3 labels side by side (2-up / 3-up).
+  bool get isMultiAcross => !isSheet && columns > 1;
+
   factory LabelTemplate.fromJson(Map<String, dynamic> j) => LabelTemplate(
         id: _s(j['id']),
         name: _s(j['name']),
@@ -153,7 +156,8 @@ class LabelTemplate {
 
   String get sizeText {
     final base = '${mm(widthMm)} x ${mm(heightMm)} mm';
-    return isSheet ? '$base cell, $columns x $rows per A4 sheet' : base;
+    if (isSheet) return '$base cell, $columns x $rows per A4 sheet';
+    return columns > 1 ? '$base, $columns across the roll' : base;
   }
 }
 

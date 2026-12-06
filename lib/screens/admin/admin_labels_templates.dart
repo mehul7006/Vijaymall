@@ -193,6 +193,42 @@ class _LabelTemplatesTabState extends State<LabelTemplatesTab> {
 // Create / edit form
 // ---------------------------------------------------------------------------
 
+/// Thermal label printer limits (TSC TA220 and other 4-inch, 203 dpi desktop
+/// printers): a printed row (all the labels across the roll with their gaps)
+/// is 20 to 108 mm wide; 1 to 3 labels across; gap and left margin up to
+/// 10 mm. Kept in step with `LabelTemplateService.THERMAL_*`.
+const double kThermalMinWidthMm = 20;
+const double kThermalMaxWidthMm = 108;
+const int kThermalMaxAcross = 3;
+const double kThermalMaxGapMm = 10;
+
+/// A standard thermal roll: label width x height (mm), labels across the
+/// roll and the gap between them (mm).
+typedef RollSize = ({double w, double h, int across, double gap});
+
+/// Standard roll sizes that fit the TA220. Tapping one fills the form.
+const List<RollSize> kThermalRollSizes = [
+  (w: 38, h: 25, across: 1, gap: 0),
+  (w: 50, h: 25, across: 1, gap: 0),
+  (w: 50, h: 30, across: 1, gap: 0),
+  (w: 50, h: 38, across: 1, gap: 0),
+  (w: 50, h: 50, across: 1, gap: 0),
+  (w: 75, h: 50, across: 1, gap: 0),
+  (w: 100, h: 50, across: 1, gap: 0),
+  (w: 100, h: 75, across: 1, gap: 0),
+  (w: 100, h: 100, across: 1, gap: 0),
+  (w: 100, h: 150, across: 1, gap: 0),
+  (w: 38, h: 25, across: 2, gap: 2),
+  (w: 50, h: 25, across: 2, gap: 2),
+  (w: 50, h: 38, across: 2, gap: 2),
+  (w: 32, h: 25, across: 3, gap: 2),
+  (w: 35, h: 25, across: 3, gap: 1.5),
+];
+
+/// Width of one printed row: left margin + labels + gaps between them.
+double rollRowWidthMm(double w, int across, double gap, double left) =>
+    left + across * w + (across - 1) * gap;
+
 /// Create (`dupOf`/blank) or edit (`editId`) a template. Validates the sizes,
 /// grid and field rules of the guide before sending and shows the server's
 /// `details.fields` messages (including "needs N mm of height") under inputs.
@@ -223,6 +259,8 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
   String _gapY = '0';
   String _marL = '0';
   String _marT = '0';
+  /// Thermal only: labels side by side on the roll (1, 2 or 3).
+  int _across = 1;
   String _barcode = 'EAN13';
   LabelFields _f = LabelFields();
 
@@ -248,6 +286,7 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
       _gapY = LabelTemplate.mm(src.gapYMm);
       _marL = LabelTemplate.mm(src.marginLeftMm);
       _marT = LabelTemplate.mm(src.marginTopMm);
+      if (!src.isSheet) _across = src.columns.clamp(1, kThermalMaxAcross);
       _barcode = src.barcodeType;
       _f = src.fields.copy();
     }
@@ -290,10 +329,28 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
     } else if (n.length > 60) {
       e['name'] = gt('Name must be 60 characters or fewer');
     }
-    final w = _range(_w, 'Width (mm)', 10, 200);
+    final thermal = _kind == 'THERMAL';
+    final w = thermal && _across == 1
+        ? _range(_w, 'Width (mm)', kThermalMinWidthMm, kThermalMaxWidthMm)
+        : _range(_w, 'Width (mm)', 10, thermal ? kThermalMaxWidthMm : 200);
     if (w != null) e['widthMm'] = w;
     final h = _range(_h, 'Height (mm)', 10, 200);
     if (h != null) e['heightMm'] = h;
+    if (thermal && _across > 1) {
+      final gx = _range(_gapX, 'Gap between labels (mm)', 0, kThermalMaxGapMm);
+      if (gx != null) e['gapXMm'] = gx;
+      final ml = _range(_marL, 'Left margin (mm)', 0, kThermalMaxGapMm);
+      if (ml != null) e['marginLeftMm'] = ml;
+      if (e.isEmpty) {
+        final row = rollRowWidthMm(_num(_w)!, _across, _num(_gapX)!, _num(_marL)!);
+        if (row > kThermalMaxWidthMm || row < kThermalMinWidthMm) {
+          e['columns'] = '$_across ${gt('labels across with gaps take')} '
+              '${LabelTemplate.mm(row)} mm; ${gt('the printer prints')} '
+              '${LabelTemplate.mm(kThermalMinWidthMm)} ${gt('to')} '
+              '${LabelTemplate.mm(kThermalMaxWidthMm)} mm ${gt('across')}';
+        }
+      }
+    }
     if (_kind == 'SHEET') {
       final c = _int(_cols, 'Columns', 1, 10);
       if (c != null) e['columns'] = c;
@@ -329,16 +386,18 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
 
   Map<String, dynamic> _body() {
     final sheet = _kind == 'SHEET';
+    // a thermal roll with labels across uses the gap across and left margin
+    final across = !sheet && _across > 1;
     return {
       'name': _name.trim(),
       'kind': _kind,
       'widthMm': double.parse(_w.trim()),
       'heightMm': double.parse(_h.trim()),
-      'columns': sheet ? int.parse(_cols.trim()) : 1,
+      'columns': sheet ? int.parse(_cols.trim()) : _across,
       'rows': sheet ? int.parse(_rows.trim()) : 1,
-      'gapXMm': sheet ? double.parse(_gapX.trim()) : 0,
+      'gapXMm': sheet || across ? double.parse(_gapX.trim()) : 0,
       'gapYMm': sheet ? double.parse(_gapY.trim()) : 0,
-      'marginLeftMm': sheet ? double.parse(_marL.trim()) : 0,
+      'marginLeftMm': sheet || across ? double.parse(_marL.trim()) : 0,
       'marginTopMm': sheet ? double.parse(_marT.trim()) : 0,
       'barcodeType': _barcode,
       'fields': _f.toJson(),
@@ -386,6 +445,13 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
   }
 
   String? _err(String key) => _fe[key];
+
+  /// The thermal row width for the typed values, or '?' while one is not a number.
+  String _rowText() {
+    final w = _num(_w), gap = _num(_gapX), left = _num(_marL);
+    if (w == null || gap == null || left == null) return '?';
+    return LabelTemplate.mm(rollRowWidthMm(w, _across, gap, left));
+  }
 
   /// Server messages for fields this form has no input for are still shown.
   List<String> _otherErrors() {
@@ -486,6 +552,57 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
               Hint(sheet
                   ? 'Width and height are one label (cell) of the A4 page.'
                   : 'Width and height are the whole label.'),
+              if (!sheet) ...[
+                const SizedBox(height: 12),
+                const LabelCaption('Roll size (TSC TA220, label width x height mm, labels across)'),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final s in kThermalRollSizes)
+                    AppChip(
+                      '${LabelTemplate.mm(s.w)} x ${LabelTemplate.mm(s.h)}'
+                      '${s.across > 1 ? '  ${s.across}-up' : ''}',
+                      selected: _num(_w) == s.w &&
+                          _num(_h) == s.h &&
+                          _across == s.across &&
+                          (s.across == 1 || _num(_gapX) == s.gap),
+                      onTap: () => setState(() {
+                        _w = LabelTemplate.mm(s.w);
+                        _h = LabelTemplate.mm(s.h);
+                        _across = s.across;
+                        _gapX = LabelTemplate.mm(s.gap);
+                        _marL = '0';
+                        if (_tried) _fe = _validate();
+                      }),
+                    ),
+                ]),
+                const SizedBox(height: 4),
+                const Hint('Or type any size. Width and height are one label. The whole row (all labels across + gaps) must be 20 to 108 mm: the printer prints 108 mm across.'),
+                const SizedBox(height: 12),
+                const LabelCaption('Labels across the roll'),
+                _chips(const [
+                  ('1', '1 (single)'),
+                  ('2', '2 across (2-up)'),
+                  ('3', '3 across (3-up)'),
+                ], '$_across', (v) => _across = int.parse(v)),
+                if (_err('columns') != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(_err('columns')!,
+                        style: labelText(12, FontWeight.w600, AppColors.red)),
+                  ),
+                if (_across > 1) ...[
+                  const SizedBox(height: 10),
+                  FieldRow(children: [
+                    _num2('Gap between labels (mm)', _gapX, 'gapXMm',
+                        (v) => _gapX = v),
+                    _num2('Left margin (mm)', _marL, 'marginLeftMm',
+                        (v) => _marL = v),
+                  ]),
+                  const SizedBox(height: 4),
+                  Hint('${gt('Row width')}: ${_rowText()} mm ${gt('of')} '
+                      '${LabelTemplate.mm(kThermalMaxWidthMm)} mm. '
+                      '${gt('Labels fill each row left to right; a last row that is not full leaves blank labels.')}'),
+                ],
+              ],
               const SizedBox(height: 12),
               FieldRow(children: [
                 _num2('Width (mm)', _w, 'widthMm', (v) => _w = v),

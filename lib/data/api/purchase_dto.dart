@@ -69,6 +69,9 @@ class PurchaseLookupDto {
   final double? lastLandedUnitCostPaise;
   final String? lastSupplierName, lastInvoiceDate, lastPurchaseId;
 
+  /// The product sells each stock lot at that lot's own price.
+  final bool lotPriced;
+
   PurchaseLookupDto.fromJson(Map<String, dynamic> j)
       : productId = _s(j['productId']),
         name = _s(j['name']),
@@ -81,7 +84,8 @@ class PurchaseLookupDto {
         lastLandedUnitCostPaise = _dn(j['lastLandedUnitCostPaise']),
         lastSupplierName = _sn(j['lastSupplierName']),
         lastInvoiceDate = _sn(j['lastInvoiceDate']),
-        lastPurchaseId = _sn(j['lastPurchaseId']);
+        lastPurchaseId = _sn(j['lastPurchaseId']),
+        lotPriced = j['lotPriced'] == true;
 }
 
 class PurchaseLineDto {

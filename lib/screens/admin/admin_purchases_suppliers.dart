@@ -174,7 +174,8 @@ class _SupplierRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final due = s.totalDuePaise;
+    // totalDuePaise is net of credit: the bills still to pay are that plus the credit.
+    final due = s.totalDuePaise + s.creditPaise;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => go('/admin/purchases?supplier=${s.id}'),
@@ -214,12 +215,13 @@ class _SupplierRow extends StatelessWidget {
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
             if (due > 0)
               Text('${gt('You owe')} ${pRs(due)}',
-                  style: pHead.copyWith(color: AppColors.red))
-            else if (due < 0)
-              Text('${gt('Credit')} ${pRs(-due)}',
-                  style: pHead.copyWith(color: AppColors.green))
-            else
-              Text(gt('Settled'), style: pSub),
+                  style: pHead.copyWith(color: AppColors.red)),
+            if (s.creditPaise > 0)
+              Text('${gt('Credit')} ${pRs(s.creditPaise)}',
+                  style: (due > 0 ? pSub : pHead).copyWith(color: AppColors.green)),
+            if (due <= 0 && s.creditPaise <= 0) Text(gt('Settled'), style: pSub),
+            const SizedBox(height: 4),
+            Text(gt('Open'), style: pSub.copyWith(color: AppColors.navy)),
           ]),
         ]),
       ),
@@ -440,11 +442,111 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
   String? _error;
   String? _from, _to;
   int _page = 0;
+  // purchase bills of this supplier
+  List<PurchaseDto> _bills = const [];
+  bool _billsMore = false, _billsLoading = false, _dueOnly = false;
+  int _billsPage = 0;
+  String? _billsError;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadBills();
+  }
+
+  Future<void> _loadBills({bool more = false}) async {
+    setState(() {
+      _billsLoading = true;
+      _billsError = null;
+    });
+    try {
+      final page = more ? _billsPage + 1 : 0;
+      final r = await PurchaseStore.instance.api.list(supplierId: widget.id, page: page, size: 20);
+      if (!mounted) return;
+      setState(() {
+        _billsPage = page;
+        _bills = more ? [..._bills, ...r.items] : r.items;
+        _billsMore = r.hasMore;
+        _billsLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _billsError = purchaseError(e);
+        _billsLoading = false;
+      });
+    }
+  }
+
+  Widget _billsCard() {
+    final shown = _dueOnly ? _bills.where((b) => b.duePaise > 0).toList() : _bills;
+    return CardPanel(
+      title: gt('Purchase bills'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        PChoice<bool>(
+          options: const [(false, 'All bills'), (true, 'Due pending')],
+          value: _dueOnly,
+          onChanged: (v) => setState(() => _dueOnly = v),
+        ),
+        const SizedBox(height: 8),
+        if (_billsError != null)
+          ErrorRetry(message: _billsError!, onRetry: _loadBills)
+        else if (_bills.isEmpty && _billsLoading)
+          const SkeletonRows(rows: 3)
+        else if (shown.isEmpty)
+          Text(_dueOnly ? gt('No bill is due among those loaded.') : gt('No purchases yet.'), style: pSub)
+        else
+          for (final b in shown)
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => go('/admin/purchases?id=${b.id}'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                decoration: const BoxDecoration(
+                    border: Border(bottom: BorderSide(color: AppColors.line))),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(b.invoiceNo.isEmpty ? gt('No invoice no.') : b.invoiceNo, style: pHead),
+                      Text(
+                          [
+                            pDate(b.invoiceDate),
+                            '${gt('Bill')} ${pRs(b.totalCostPaise)}',
+                            if (b.paidPaise > 0) '${gt('paid')} ${pRs(b.paidPaise)}',
+                            if (b.returnedPaise > 0) '${gt('returned')} ${pRs(b.returnedPaise)}',
+                            if (b.dueDate != null && b.duePaise > 0) '${gt('pay by')} ${pDate(b.dueDate)}',
+                          ].join(' · '),
+                          style: pSub),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    if (b.duePaise > 0)
+                      Text('${gt('Due')} ${pRs(b.duePaise)}',
+                          style: pHead.copyWith(color: AppColors.red))
+                    else if (b.duePaise < 0)
+                      Text('${gt('Credit')} ${pRs(-b.duePaise)}',
+                          style: pHead.copyWith(color: AppColors.green))
+                    else
+                      Text(gt('Paid'), style: pSub.copyWith(color: AppColors.green)),
+                    if (b.overdue && b.duePaise > 0)
+                      Text(gt('Overdue'), style: pSub.copyWith(color: AppColors.red)),
+                  ]),
+                ]),
+              ),
+            ),
+        if (_billsMore)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: AppButton('Load more',
+                variant: BtnVariant.secondary,
+                block: true,
+                loading: _billsLoading,
+                onTap: _billsLoading ? null : () => _loadBills(more: true)),
+          ),
+      ]),
+    );
   }
 
   Future<void> _load() async {
@@ -551,7 +653,7 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
       title: s?.name ?? gt('Supplier'),
       sub: gt('Account, statement and refunds'),
       back: true,
-      onRefresh: _load,
+      onRefresh: () => Future.wait([_load(), _loadBills()]),
       child: _loading
           ? const SkeletonRows(rows: 5)
           : _error != null || s == null
@@ -570,12 +672,15 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
                       PKv('Payment terms', '${s.paymentTermsDays} ${gt('days')}'),
                       PKv('Purchases', '${s.purchaseCount}'),
                       const Divider(height: 18, color: AppColors.line),
+                      PKv('Bills still to pay', pRs(s.balancePaise + s.creditPaise),
+                          color: s.balancePaise + s.creditPaise > 0 ? AppColors.red : AppColors.ink),
+                      PKv('Credit available (credit notes)', pRs(s.creditPaise),
+                          color: s.creditPaise > 0 ? AppColors.green : AppColors.ink),
                       PKv(
-                          s.balancePaise < 0 ? 'Supplier owes you' : 'You owe',
+                          s.balancePaise < 0 ? 'Net: supplier owes you' : 'Net: you owe',
                           pRs(s.balancePaise.abs()),
                           bold: true,
                           color: s.balancePaise > 0 ? AppColors.red : AppColors.ink),
-                      PKv('Usable credit', pRs(s.creditPaise)),
                       const SizedBox(height: 10),
                       Row(children: [
                         Expanded(
@@ -603,6 +708,8 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
                       ],
                     ]),
                   ),
+                  const SizedBox(height: 12),
+                  _billsCard(),
                   const SizedBox(height: 12),
                   _statement(),
                   if (_notes.isNotEmpty) ...[
