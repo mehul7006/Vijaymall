@@ -45,6 +45,13 @@ class LotsApi {
       ExpiringResult.fromJson(_m(await _client.get('/admin/stock/expiring',
           query: {if (days != null) 'days': '$days'})));
 
+  /// `PUT /admin/stock/lots/{id}/price`: the lot's own selling price and MRP
+  /// in paise; null clears it (the lot then sells at the product's price).
+  Future<void> setLotPrice(String lotId, {int? pricePaise, int? mrpPaise}) async {
+    await _client.put('/admin/stock/lots/$lotId/price',
+        body: {'pricePaise': pricePaise, 'mrpPaise': mrpPaise});
+  }
+
   Future<WriteOffResult> writeOff(String lotId, {String? reason}) async {
     final r = (reason ?? '').trim();
     return WriteOffResult.fromJson(_m(await _client.post(

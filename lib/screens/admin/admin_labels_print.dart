@@ -91,6 +91,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
 
   void _fixMode() {
     final t = _tpl;
+    if (t != null && t.isMultiAcross && _mode == 'ESCPOS') _mode = 'TSPL';
     if (t != null && t.isSheet && _mode != 'PDF' && _mode != 'JSON') {
       _mode = 'PDF';
     }
@@ -630,7 +631,8 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         children: [
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final m in labelModes)
-              if (!sheet || m == 'PDF' || m == 'JSON')
+              if ((!sheet || m == 'PDF' || m == 'JSON') &&
+                  !(m == 'ESCPOS' && (t?.isMultiAcross ?? false)))
                 AppChip(labelModeName(m), selected: _mode == m, onTap: () {
                   setState(() {
                     _mode = m;
@@ -646,6 +648,11 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
             'ESCPOS' => 'Receipt-width printers (58 or 80 mm). Binary: save the file and send it unchanged.',
             _ => 'A preview of the label drawing, for printers driven by an app.',
           }),
+          if (t != null && t.isMultiAcross)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Hint('${t.columns} ${gt('labels across: each row of the roll prints together, filled left to right.')}'),
+            ),
           if (sheet)
             const Padding(
               padding: EdgeInsets.only(top: 6),

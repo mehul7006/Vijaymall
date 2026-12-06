@@ -13,6 +13,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
+import '../../widgets/panels.dart' show Hint;
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 
@@ -334,24 +335,137 @@ class LotCard extends StatelessWidget {
             ),
           if (lot.qtyRemaining > 0) ...[
             const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: AppButton('Write off remaining',
-                  size: BtnSize.sm,
-                  variant: BtnVariant.dangerSoft,
-                  onTap: () async {
-                    final r = await writeOffLot(context, lot, unit);
-                    if (r == LotWriteOff.stockMismatch) {
-                      onStockHealth?.call();
-                    }
-                    if (r != LotWriteOff.cancelled) onChanged();
-                  }),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AppButton('Set price',
+                    size: BtnSize.sm,
+                    variant: BtnVariant.secondary,
+                    onTap: () async {
+                      if (await editLotPrice(context, lot)) onChanged();
+                    }),
+                AppButton('Write off remaining',
+                    size: BtnSize.sm,
+                    variant: BtnVariant.dangerSoft,
+                    onTap: () async {
+                      final r = await writeOffLot(context, lot, unit);
+                      if (r == LotWriteOff.stockMismatch) {
+                        onStockHealth?.call();
+                      }
+                      if (r != LotWriteOff.cancelled) onChanged();
+                    }),
+              ],
             ),
           ],
         ],
       ),
     );
   }
+}
+
+/// Rupees text ("120", "99.50") to paise; null when blank or not a number.
+int? _rsToPaise(String text) {
+  final t = text.trim().replaceAll(',', '');
+  if (t.isEmpty) return null;
+  final v = double.tryParse(t);
+  if (v == null || v < 0) return null;
+  return (v * 100).round();
+}
+
+String _paiseText(int? paise) {
+  if (paise == null) return '';
+  return paise % 100 == 0 ? '${paise ~/ 100}' : (paise / 100).toStringAsFixed(2);
+}
+
+/// `PUT /admin/stock/lots/{id}/price`: sets or clears this lot's own selling
+/// price and MRP. Returns true when saved.
+Future<bool> editLotPrice(BuildContext context, LotRow lot) async {
+  final price = TextEditingController(text: _paiseText(lot.pricePaise));
+  final mrp = TextEditingController(text: _paiseText(lot.mrpPaise));
+  var busy = false;
+  var saved = false;
+  String? err, priceErr, mrpErr;
+  await showAppSheet<void>(
+    context: context,
+    title: gt('Price of this lot'),
+    builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+      Future<void> save({bool clear = false}) async {
+        final p = clear ? null : _rsToPaise(price.text);
+        final m = clear ? null : _rsToPaise(mrp.text);
+        set(() {
+          priceErr = !clear && price.text.trim().isNotEmpty && p == null ? gt('Enter a valid amount') : null;
+          mrpErr = !clear && mrp.text.trim().isNotEmpty && m == null ? gt('Enter a valid amount') : null;
+          if (priceErr == null && p != null && m != null && p > m) {
+            priceErr = gt('Selling price cannot be above the MRP');
+          }
+          err = null;
+        });
+        if (priceErr != null || mrpErr != null) return;
+        set(() => busy = true);
+        try {
+          await LotsApi.instance.setLotPrice(lot.id, pricePaise: p, mrpPaise: m);
+          showToast(clear ? gt('Lot uses the product price again') : gt('Lot price saved'));
+          saved = true;
+          if (ctx.mounted) Navigator.of(ctx).pop();
+        } on ApiException catch (e) {
+          set(() {
+            busy = false;
+            priceErr = ApiException.fieldError(e.fields, ['pricePaise']);
+            mrpErr = ApiException.fieldError(e.fields, ['mrpPaise']);
+            if (priceErr == null && mrpErr == null) err = e.messageWithRef;
+          });
+        } catch (e) {
+          set(() {
+            busy = false;
+            err = lotsError(e);
+          });
+        }
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+              '${gt('Received')} ${lDate(lot.receivedAt)} · ${gt('Left')} ${lot.qtyRemaining} · '
+              '${gt('Unit cost')} ${lot.costKnown ? lCost(lot.unitCost) : gt('Cost unknown')}',
+              style: lSub),
+          const SizedBox(height: 12),
+          AppField(
+              label: 'Selling price (Rs)',
+              controller: price,
+              numeric: true,
+              maxLength: 10,
+              error: priceErr),
+          const SizedBox(height: 10),
+          AppField(
+              label: 'MRP (Rs, optional)',
+              controller: mrp,
+              numeric: true,
+              maxLength: 10,
+              error: mrpErr),
+          const SizedBox(height: 8),
+          Hint(gt('Used only when "Lot priced" is on for this product: the till and the online shop sell this lot at this price, oldest lot first. Leave blank to use the product price.')),
+          if (err != null) LotsNote(err!, error: true),
+          const SizedBox(height: 14),
+          AppButton('Save lot price',
+              block: true, loading: busy, onTap: busy ? null : () => save()),
+          if (lot.pricePaise != null || lot.mrpPaise != null) ...[
+            const SizedBox(height: 8),
+            AppButton('Use the product price',
+                variant: BtnVariant.secondary,
+                block: true,
+                onTap: busy ? null : () => save(clear: true)),
+          ],
+          const SizedBox(height: 8),
+        ],
+      );
+    }),
+  );
+  price.dispose();
+  mrp.dispose();
+  return saved;
 }
 
 enum LotWriteOff { cancelled, done, alreadyDone, stockMismatch, failed }

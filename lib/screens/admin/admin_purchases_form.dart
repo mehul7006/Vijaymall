@@ -80,6 +80,8 @@ class _Est {
   final slabs = <SlabRow>[];
   int taxable = 0, tax = 0, freight = 0, freightGst = 0, roundOff = 0, total = 0;
   int units = 0;
+  /// Goods before any discount, the line discounts and the bill discount.
+  int gross = 0, lineDisc = 0, docDisc = 0;
 }
 
 class _L {
@@ -212,9 +214,26 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
   String _pay = 'unpaid'; // unpaid | full | part
   final _payAmt = TextEditingController();
   String _payMode = 'CASH';
+  String? _payAccount;
   final _payRef = TextEditingController();
+  bool _useCredit = true;
 
   Map<String, String> _err = {};
+
+  /// The supplier credit this bill uses (never more than the bill).
+  int _creditFor(_Est est) {
+    final c = _sup?.creditPaise ?? 0;
+    if (!_useCredit || c <= 0 || est.total <= 0) return 0;
+    return c < est.total ? c : est.total;
+  }
+
+  /// Money paid now, as the form stands.
+  int _paidNow(int payable) {
+    if (payable <= 0 || _pay == 'unpaid') return 0;
+    if (_pay == 'full') return payable;
+    final p = rsToPaise(_payAmt.text) ?? 0;
+    return p.clamp(0, payable);
+  }
   bool _busy = false;
 
   @override
@@ -276,7 +295,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
     'supplierStateCode', 'phone', 'gstin', 'invoiceNo', 'invoiceDate',
     'receivedDate', 'note', 'attachmentNote', 'gstMode', 'docDiscountPercent',
     'docDiscountPaise', 'freightPaise', 'freightGstPercent',
-    'expectedTotalPaise', 'paidPaise', 'paymentMode', 'paymentRef', 'dueDate',
+    'expectedTotalPaise', 'paidPaise', 'paymentMode', 'paymentRef', 'moneyAccountId', 'dueDate',
     'items', '_'
   };
 
@@ -467,6 +486,9 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       doc = rsToPaise(_docDisc.text) ?? 0;
     }
     if (doc > sumBefore) doc = sumBefore;
+    e.gross = gross.fold<int>(0, (a, b) => a + b);
+    e.lineDisc = e.gross - sumBefore;
+    e.docDisc = doc;
     final shares = _spread(doc, before);
     final none = _gstMode == 'NONE';
     final comp = _gstMode == 'COMPOSITION';
@@ -679,18 +701,56 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       billTotal = rsToPaise(_billTotal.text);
       if (billTotal == null) err['expectedTotalPaise'] = gt('Enter a valid amount');
     }
+    final est = _estimate();
+    final credit = _creditFor(est);
+    final payable = est.total - credit;
+    // Everything paid by the credit note: no money changes hands.
+    final pay = payable <= 0 ? 'unpaid' : _pay;
     int? paid;
-    if (_pay == 'part') {
+    if (pay == 'part') {
       paid = rsToPaise(_payAmt.text);
-      if (paid == null || paid < 1) err['paidPaise'] = gt('Enter the amount paid now');
+      if (paid == null || paid < 1) {
+        err['paidPaise'] = gt('Enter the amount paid now');
+      } else if (paid >= payable) {
+        err['paidPaise'] = '${gt('Must be less than')} ${pRs(payable)}. ${gt('Choose "Paid in full" instead.')}';
+      }
     }
-    if (_pay != 'unpaid') {
+    if (pay != 'unpaid') {
       chk('paymentRef', Validators.text(_payRef.text, label: 'Reference', max: 80));
+      chk('moneyAccountId', BankAccountPick.check(_payMode, _payAccount));
     }
     if (err.isNotEmpty) {
       setState(() => _err = err);
       showToast(gt('Please check the highlighted fields'), 'error');
       return;
+    }
+    // Lot-priced products without a price for this delivery: ask once.
+    final unpriced = [
+      for (final l in _lines)
+        if (l.lookup?.lotPriced == true && l.price.text.trim().isEmpty) l
+    ];
+    if (unpriced.isNotEmpty && acceptTotal == null) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(gt('No selling price for a lot')),
+          content: Text([
+            gt('These products sell by lot, but this delivery has no selling price:'),
+            for (final l in unpriced) '• ${l.name}: ${gt('will sell at')} ${pRs(l.lookup!.pricePaise)}',
+            '',
+            gt('You can also set it later in Stock lots and expiry > Set price.'),
+          ].join('\n')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(gt('Enter prices'))),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(gt('Save anyway'))),
+          ],
+        ),
+      );
+      if (go != true) {
+        if (mounted) setState(() { for (final l in unpriced) { l.more = true; } });
+        return;
+      }
+      if (!mounted) return;
     }
 
     final body = <String, dynamic>{
@@ -710,11 +770,13 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       if ((freight ?? 0) > 0) 'freightGstPercent': _gstMode == 'NONE' ? 0 : _freightGst,
       'roundToRupee': _round,
       if (billTotal != null) 'expectedTotalPaise': billTotal,
-      if (_pay == 'full') 'paymentStatus': 'PAID',
-      if (_pay == 'part') 'paymentStatus': 'PARTIAL',
-      if (_pay == 'part') 'paidPaise': paid,
-      if (_pay != 'unpaid') 'paymentMode': _payMode,
-      if (_pay != 'unpaid' && _payRef.text.trim().isNotEmpty) 'paymentRef': _payRef.text.trim(),
+      if (credit > 0) 'useCreditPaise': credit,
+      if (pay == 'full') 'paymentStatus': 'PAID',
+      if (pay == 'part') 'paymentStatus': 'PARTIAL',
+      if (pay == 'part') 'paidPaise': paid,
+      if (pay != 'unpaid') 'paymentMode': _payMode,
+      if (pay != 'unpaid' && _payRef.text.trim().isNotEmpty) 'paymentRef': _payRef.text.trim(),
+      if (pay != 'unpaid' && BankAccountPick.accountFor(_payMode, _payAccount) != null) 'moneyAccountId': _payAccount,
       if (_dueDate != null) 'dueDate': _dueDate,
       'items': items,
     };
@@ -728,7 +790,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       final p = await _store.api.create(body, _key);
       if (!mounted) return;
       if (p.warnings.isNotEmpty) _store.postWarnings[p.id] = p.warnings;
-      showToast('${gt('Purchase recorded')} · ${pRs(p.totalCostPaise)}');
+      showToast('${gt('Purchase recorded')} Â· ${pRs(p.totalCostPaise)}');
       _key = newIdempotencyKey();
       _store.loadPayables();
       Nav.instance.replace('/admin/purchases?id=${p.id}');
@@ -861,8 +923,10 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
                             if (s.phone.isNotEmpty) s.phone,
                             if (s.gstin.isNotEmpty) s.gstin,
                             '${s.purchaseCount} ${gt('purchases')}',
-                            if (s.totalDuePaise > 0) '${gt('You owe')} ${pRs(s.totalDuePaise)}',
-                          ].join(' · '),
+                            if (s.totalDuePaise + s.creditPaise > 0)
+                              '${gt('You owe')} ${pRs(s.totalDuePaise + s.creditPaise)}',
+                            if (s.creditPaise > 0) '${gt('Credit')} ${pRs(s.creditPaise)}',
+                          ].join(' Â· '),
                           style: pSub),
                     ]),
                   ),
@@ -875,9 +939,10 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
               [
                 if (_sup!.gstin.isNotEmpty) 'GSTIN ${_sup!.gstin}',
                 if (_sup!.paymentTermsDays > 0) '${gt('Terms')} ${_sup!.paymentTermsDays} ${gt('days')}',
-                if (_sup!.totalDuePaise > 0) '${gt('You owe')} ${pRs(_sup!.totalDuePaise)}',
+                if (_sup!.totalDuePaise + _sup!.creditPaise > 0)
+                  '${gt('You owe')} ${pRs(_sup!.totalDuePaise + _sup!.creditPaise)}',
                 if (_sup!.creditPaise > 0) '${gt('Credit')} ${pRs(_sup!.creditPaise)}',
-              ].join(' · '),
+              ].join(' Â· '),
               style: pSub),
         ] else if (_supName.text.trim().isNotEmpty) ...[
           const PHint('No supplier picked: this name is found or added as a new supplier.'),
@@ -956,20 +1021,21 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
         Text(gt('GST on this purchase'), style: pHead),
         const SizedBox(height: 6),
         PChoice<String>(
-          options: const [
-            ('REGULAR', 'Regular'),
-            ('COMPOSITION', 'Composition'),
-            ('NONE', 'No GST'),
+          options: [
+            ('REGULAR', gt('With GST')),
+            ('NONE', gt('Without GST')),
+            // Only shown when the shop default is Composition, so it stays usable.
+            if (_gstMode == 'COMPOSITION') ('COMPOSITION', gt('Composition')),
           ],
           value: _gstMode,
           onChanged: (v) => setState(() => _gstMode = v),
         ),
         PNote(
             _gstMode == 'REGULAR'
-                ? gt('Regular: GST is claimed back as input credit and is not part of the product cost.')
+                ? gt('With GST: tax invoice. GST is shown separately and claimed back as input credit; the product cost is the price without GST.')
                 : _gstMode == 'COMPOSITION'
                     ? gt('Composition: no credit, all GST is part of the product cost.')
-                    : gt('No GST: every rate is treated as 0.')),
+                    : gt('Without GST: no GST on this purchase and no credit. The product cost is the price you pay. Selling still charges the product’s GST.')),
         if (_e('gstMode') != null) PNote(_e('gstMode')!, error: true),
       ]),
     );
@@ -992,8 +1058,8 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final p in _prodHits.take(20))
               AppChip(
-                '${p.nameEn ?? 'Item'}${(p.packSize ?? '').isEmpty ? '' : ' · ${normalizePack(p.packSize!)}'}'
-                ' · ${p.qtyOnHand} ${gt('in stock')}',
+                '${p.nameEn ?? 'Item'}${(p.packSize ?? '').isEmpty ? '' : ' Â· ${normalizePack(p.packSize!)}'}'
+                ' Â· ${p.qtyOnHand} ${gt('in stock')}',
                 small: true,
                 selected: false,
                 onTap: () => _addLine(p),
@@ -1046,7 +1112,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(
-              child: Text('${l.name}${pack.isEmpty || weighed ? '' : ' · $pack'}',
+              child: Text('${l.name}${pack.isEmpty || weighed ? '' : ' Â· $pack'}',
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: pHead)),
           IconBtn('trash', size: 34, iconSize: 14, onTap: () {
             setState(() {
@@ -1063,8 +1129,8 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
                 child: Text(
                     '${gt('Last cost')} ${pRs(lk.lastPurchaseCostPaise!)}'
                     '${lk.lastLandedUnitCostPaise == null ? '' : ' (${gt('landed')} ${pRsD(lk.lastLandedUnitCostPaise!, decimals: 4)})'}'
-                    '${lk.lastSupplierName == null ? '' : ' · ${lk.lastSupplierName}'}'
-                    '${lk.lastInvoiceDate == null ? '' : ' · ${pDate(lk.lastInvoiceDate)}'}',
+                    '${lk.lastSupplierName == null ? '' : ' Â· ${lk.lastSupplierName}'}'
+                    '${lk.lastInvoiceDate == null ? '' : ' Â· ${pDate(lk.lastInvoiceDate)}'}',
                     style: pSub),
               ),
               AppLink('Price history', size: 12,
@@ -1155,16 +1221,58 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-                '${gt('Landed cost about')} ${pRsD(x.landedUnit * (weighed ? l.factor : 1))} ${weighed ? '${gt('per')} ${l.wu}' : gt('per unit')} (${gt('estimate')}) · '
+                '${gt('Landed cost about')} ${pRsD(x.landedUnit * (weighed ? l.factor : 1))} ${weighed ? '${gt('per')} ${l.wu}' : gt('per unit')} (${gt('estimate')}) Â· '
                 '${gt('line total about')} ${pRs(x.total)}',
                 style: pSub.copyWith(color: AppColors.ink2)),
           ),
+        ..._priceWarnings(l, x),
         const SizedBox(height: 6),
         AppLink(l.more ? 'Hide discount, HSN, MRP, batch, expiry' : 'Discount, HSN, MRP, batch, expiry',
             onTap: () => setState(() => l.more = !l.more)),
         if (l.more) _moreFields(l, p),
       ]),
     );
+  }
+
+  /// Warns when this delivery costs more than the till sells it for, and when
+  /// a new selling price was typed that the till will not use on its own.
+  List<Widget> _priceWarnings(_L l, _EstLine x) {
+    final typed = l.price.text.trim().isEmpty ? null : rsToPaise(l.price.text);
+    final shop = l.lookup?.pricePaise;
+    final sell = typed ?? shop;
+    final lotPriced = l.lookup?.lotPriced == true;
+    final out = <Widget>[];
+    if (lotPriced && typed == null) {
+      out.add(Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+            color: AppColors.navyTint, borderRadius: BorderRadius.circular(10)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(gt('This product sells by lot'), style: pHead),
+          const SizedBox(height: 2),
+          Text(
+              '${gt('Enter the selling price of this delivery, or it will sell at')} ${pRs(shop ?? 0)}.',
+              style: pSub),
+          const SizedBox(height: 6),
+          AppLink('Enter selling price', onTap: () => setState(() => l.more = true)),
+        ]),
+      ));
+    }
+    if (l.weighed || x.landedUnit <= 0) return out;
+    if (sell != null && sell > 0 && x.landedUnit > sell) {
+      out.add(PNote(
+          '${gt('Cost about')} ${pRsD(x.landedUnit)} ${gt('per unit is more than the selling price')} ${pRs(sell)}: '
+          '${gt('every sale is a loss. Check the cost per unit, or set a new selling price under "Discount, HSN, MRP" and switch on "Apply".')}',
+          error: true));
+    }
+    if (!lotPriced && typed != null && shop != null && typed != shop && !l.apply) {
+      out.add(PHint('${gt('The till keeps selling at')} ${pRs(shop)}. '
+          '${gt('Switch on "Apply" to sell all stock at')} ${pRs(typed)}, '
+          '${gt('or turn on "Lot priced" for this product (More > Stock lots and expiry) to sell each delivery at its own price.')}'));
+    }
+    return out;
   }
 
   Widget _moreFields(_L l, String p) {
@@ -1219,7 +1327,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-              '${gt('Now in the shop')}: MRP ${pRs(l.lookup!.mrpPaise)} · ${gt('Price')} ${pRs(l.lookup!.pricePaise)}',
+              '${gt('Now in the shop')}: MRP ${pRs(l.lookup!.mrpPaise)} Â· ${gt('Price')} ${pRs(l.lookup!.pricePaise)}',
               style: pSub),
         ),
       if (l.mrp.text.trim().isNotEmpty || l.price.text.trim().isNotEmpty) ...[
@@ -1314,12 +1422,45 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           Text(gt('Add products to see the GST split.'), style: pSub)
         else ...[
           GstSlabTable(rows: est.slabs, estimate: true),
-          const SizedBox(height: 8),
+        ],
+      ]),
+    );
+  }
+
+  /// The whole bill from goods to what is left to pay: discounts, GST,
+  /// freight, rounding, the credit note used and the money paid now.
+  Widget _settlementCard(_Est est) {
+    final credit = _creditFor(est);
+    final payable = est.total - credit;
+    final paid = _paidNow(payable);
+    final left = payable - paid;
+    return CardPanel(
+      title: gt('Bill and final settlement'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (est.lines.isEmpty)
+          Text(gt('Add products to see the bill.'), style: pSub)
+        else ...[
+          if (est.lineDisc > 0 || est.docDisc > 0) ...[
+            PKv('Goods before discount', pRs(est.gross)),
+            if (est.lineDisc > 0) PKv('Item discount', '- ${pRs(est.lineDisc)}', color: AppColors.green),
+            if (est.docDisc > 0) PKv('Bill discount', '- ${pRs(est.docDisc)}', color: AppColors.green),
+          ],
           PKv('Goods (taxable)', pRs(est.taxable)),
           PKv('GST + cess', pRs(est.tax + est.freightGst)),
           if (est.freight > 0) PKv('Freight', pRs(est.freight)),
           if (est.roundOff != 0) PKv('Round off', pRs(est.roundOff)),
-          PKv('Total about', pRs(est.total), bold: true),
+          const Divider(height: 18, color: AppColors.line),
+          PKv('Bill total', pRs(est.total), bold: true),
+          if (credit > 0) PKv('Less credit note', '- ${pRs(credit)}', color: AppColors.green),
+          if (credit > 0) PKv('To pay the supplier', pRs(payable), bold: true),
+          if (paid > 0) PKv('Paid now (${modeLabel(_payMode)})', '- ${pRs(paid)}'),
+          const Divider(height: 18, color: AppColors.line),
+          if (left > 0)
+            PKv('Left to pay later', pRs(left), bold: true, color: AppColors.red)
+          else
+            PKv('Fully settled', pRs(0), bold: true, color: AppColors.green),
+          if (_sup != null && _sup!.totalDuePaise + _sup!.creditPaise > 0)
+            PHint('${gt('Older bills of this supplier still due')}: ${pRs(_sup!.totalDuePaise + _sup!.creditPaise)}'),
         ],
       ]),
     );
@@ -1327,9 +1468,42 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
 
   Widget _paymentCard(_Est est) {
     final today = todayYmd();
+    final supCredit = _sup?.creditPaise ?? 0;
+    final payable = est.total - _creditFor(est);
     return CardPanel(
       title: gt('Payment to supplier'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (supCredit > 0) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+                color: AppColors.navyTint, borderRadius: BorderRadius.circular(12)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${gt('This supplier has')} ${pRs(supCredit)} ${gt('credit')}', style: pHead),
+              const SizedBox(height: 4),
+              Text(gt('Use the credit note for this bill?'), style: pSub),
+              const SizedBox(height: 8),
+              PChoice<bool>(
+                options: const [(true, 'Yes, use credit note'), (false, 'No, keep it')],
+                value: _useCredit,
+                onChanged: (v) => setState(() => _useCredit = v),
+              ),
+              if (_useCredit && est.total > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                      '${pRs(_creditFor(est))} ${gt('of the credit is used')}'
+                      '${supCredit > _creditFor(est) ? ', ${pRs(supCredit - _creditFor(est))} ${gt('stays for later')}' : ''}.',
+                      style: pSub.copyWith(color: AppColors.navy)),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (est.total > 0 && payable <= 0)
+          PNote(gt('The credit note pays the whole bill: nothing to pay now.'))
+        else ...[
         PChoice<String>(
           options: const [
             ('unpaid', 'Pay later'),
@@ -1346,27 +1520,28 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
               controller: _payAmt,
               numeric: true,
               maxLength: 12,
-              error: _e('paidPaise')),
+              error: _e('paidPaise'),
+              onChanged: (_) => setState(() {})),
         ],
         if (_pay != 'unpaid') ...[
           const SizedBox(height: 10),
           Text(gt('Paid by'), style: pHead),
           const SizedBox(height: 6),
           PChoice<String>(
-            options: const [
-              ('CASH', 'Cash'),
-              ('UPI', 'UPI'),
-              ('CARD', 'Card'),
-              ('BANK', 'Bank'),
-              ('CHEQUE', 'Cheque'),
-            ],
+            options: kPayModes,
             value: _payMode,
             onChanged: (v) => setState(() => _payMode = v),
           ),
           if (_e('paymentMode') != null) PNote(_e('paymentMode')!, error: true),
+          BankAccountPick(
+              mode: _payMode,
+              value: _payAccount,
+              onChanged: (v) => setState(() => _payAccount = v),
+              error: _e('moneyAccountId'),
+            ),
           const SizedBox(height: 10),
           AppField(
-              label: 'Reference (UTR / cheque no., optional)',
+              label: refLabelFor(_payMode),
               controller: _payRef,
               maxLength: 80,
               error: _e('paymentRef')),
@@ -1384,10 +1559,11 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
               last: DateTime.now().add(const Duration(days: 730)),
               clearable: true),
         ],
-        if (_pay == 'full' && est.total > 0)
-          PNote('${gt('About')} ${pRs(est.total)} ${gt('will be recorded as paid.')}'),
+        if (_pay == 'full' && payable > 0)
+          PNote('${gt('About')} ${pRs(payable)} ${gt('will be recorded as paid.')}'),
         if (_dueDate != null && _dueDate!.compareTo(today) < 0)
           PNote(gt('This due date is already past, so the purchase will show as overdue.')),
+        ],
       ]),
     );
   }
@@ -1411,6 +1587,8 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
         _summaryCard(est),
         const SizedBox(height: 12),
         _paymentCard(est),
+        const SizedBox(height: 12),
+        _settlementCard(est),
         const SizedBox(height: 14),
         if (_err['_'] != null) PNote(_err['_']!, error: true),
         if (_leftovers != null) PNote(_leftovers!, error: true),

@@ -823,6 +823,19 @@ class ShopSettingDto {
   /// bill total already includes the round-off the quote reports).
   String? roundOffMode;
 
+  /// `GET /pos/shop`: print the bill by itself as soon as a payment succeeds
+  /// (admin setting print.autoPaymentSlip, on unless the server says no).
+  bool autoPrintPaymentSlip = true;
+
+  /// `GET /pos/shop`: bills with a customer mobile go out on WhatsApp
+  /// (admin setting whatsapp.billsEnabled).
+  bool whatsappBillsEnabled = false;
+
+  /// `GET /pos/shop`: a non-cash supplier payment / refund must name the
+  /// bank account when several are active (true when the server does not
+  /// say). False: the server falls back to the default account.
+  bool bankRequireAccount = true;
+
   /// Free-text shop blurb shown on the storefront (backend: max 500 chars).
   String? details;
 
@@ -890,6 +903,9 @@ class ShopSettingDto {
         weighedPrefix = j['weighedPrefix']?.toString(),
         weighedMode = j['weighedMode']?.toString(),
         roundOffMode = j['roundOffMode']?.toString(),
+        autoPrintPaymentSlip = j['autoPrintPaymentSlip'] as bool? ?? true,
+        whatsappBillsEnabled = j['whatsappBillsEnabled'] as bool? ?? false,
+        bankRequireAccount = j['bankRequireAccount'] as bool? ?? true,
         details = j['details']?.toString(),
         logoUrl = j['logoUrl']?.toString(),
         openHours = j['openHours']?.toString(),
@@ -2047,7 +2063,159 @@ class ShiftViewDto {
         countedCashPaise = (j['countedCashPaise'] as num?)?.toInt(),
         variancePaise = (j['variancePaise'] as num?)?.toInt(),
         note = j['note']?.toString() ?? '',
-        open = j['open'] as bool? ?? true;
+        open = j['open'] as bool? ?? true {
+    openingMode = j['openingMode']?.toString() ?? 'CUSTOM';
+    openingAdjustmentPaise = (j['openingAdjustmentPaise'] as num?)?.toInt() ?? 0;
+    previousClosingPaise = (j['previousClosingPaise'] as num?)?.toInt();
+    openingNote = j['openingNote']?.toString() ?? '';
+  }
+
+  /// How the day's cash was started: CARRY_FORWARD, ZERO or CUSTOM.
+  String openingMode = 'CUSTOM';
+
+  /// The addition (+) or deduction (-) made on top of the starting amount.
+  int openingAdjustmentPaise = 0;
+
+  /// The last closing when this shift opened (null for the very first shift).
+  int? previousClosingPaise;
+
+  /// Why the opening cash differs from the last closing.
+  String openingNote = '';
+}
+
+/// `GET /pos/shifts/opening-options`: the cash the last shift closed with and
+/// the ways to start the new day.
+class OpeningOptionsDto {
+  final int? lastClosingPaise;
+  final String? lastClosedAt;
+  final String? lastClosedBy;
+  final String suggestedMode;
+
+  OpeningOptionsDto.fromJson(Map<String, dynamic> j)
+      : lastClosingPaise = (j['lastClosingPaise'] as num?)?.toInt(),
+        lastClosedAt = j['lastClosedAt']?.toString(),
+        lastClosedBy = j['lastClosedBy']?.toString(),
+        suggestedMode = j['suggestedMode']?.toString() ?? 'CUSTOM';
+}
+
+int _dcInt(dynamic v) => (v as num?)?.toInt() ?? 0;
+
+Map<String, int> _dcIntMap(dynamic v) => v is Map
+    ? {for (final e in v.entries) '${e.key}': _dcInt(e.value)}
+    : <String, int>{};
+
+/// One money-in or money-out line of the day close report.
+class DayCloseEntryDto {
+  final String at;
+  final String direction; // IN | OUT
+  /// SALE, CREDIT_REPAYMENT, ONLINE_ORDER, OTHER_IN, REFUND, EXPENSE, SUPPLIER_PAYMENT, OTHER_OUT
+  final String category;
+  final String description;
+  final String reference;
+  final String? mode;
+  final int amountPaise;
+  final String? accountName;
+  final String? accountKind;
+  final String by;
+
+  bool get isIn => direction == 'IN';
+
+  DayCloseEntryDto.fromJson(Map<String, dynamic> j)
+      : at = j['at']?.toString() ?? '',
+        direction = j['direction']?.toString() ?? 'IN',
+        category = j['category']?.toString() ?? '',
+        description = j['description']?.toString() ?? '',
+        reference = j['reference']?.toString() ?? '',
+        mode = j['mode']?.toString(),
+        amountPaise = _dcInt(j['amountPaise']),
+        accountName = j['accountName']?.toString(),
+        accountKind = j['accountKind']?.toString(),
+        by = j['by']?.toString() ?? '';
+}
+
+/// One shift of the day, as the day close report shows it.
+class DayCloseShiftDto {
+  final String cashierName;
+  final String? openedAt;
+  final String? closedAt;
+  final int openingFloatPaise;
+  final String openingMode;
+  final int openingAdjustmentPaise;
+  final int? previousClosingPaise;
+  final String openingNote;
+  final int? expectedCashPaise;
+  final int? countedCashPaise;
+  final int? variancePaise;
+  final String closeNote;
+
+  DayCloseShiftDto.fromJson(Map<String, dynamic> j)
+      : cashierName = j['cashierName']?.toString() ?? '',
+        openedAt = j['openedAt']?.toString(),
+        closedAt = j['closedAt']?.toString(),
+        openingFloatPaise = _dcInt(j['openingFloatPaise']),
+        openingMode = j['openingMode']?.toString() ?? 'CUSTOM',
+        openingAdjustmentPaise = _dcInt(j['openingAdjustmentPaise']),
+        previousClosingPaise = (j['previousClosingPaise'] as num?)?.toInt(),
+        openingNote = j['openingNote']?.toString() ?? '',
+        expectedCashPaise = (j['expectedCashPaise'] as num?)?.toInt(),
+        countedCashPaise = (j['countedCashPaise'] as num?)?.toInt(),
+        variancePaise = (j['variancePaise'] as num?)?.toInt(),
+        closeNote = j['closeNote']?.toString() ?? '';
+}
+
+/// `GET /pos/reports/day-close`: the whole day of the shop in one report.
+class DayCloseDto {
+  final String date;
+  final int bills;
+  final int salesPaise;
+  final int creditGivenPaise;
+  final int totalInPaise;
+  final int totalOutPaise;
+  final int netPaise;
+  final Map<String, int> inByCategory;
+  final Map<String, int> outByCategory;
+  final Map<String, int> inByMode;
+  final int openingPaise;
+  final int cashInPaise;
+  final int cashOutPaise;
+
+  /// Cash added (+) or taken out (−) between shifts; expected closing =
+  /// opening + betweenShifts + cash in − cash out.
+  final int betweenShiftsPaise;
+  final int expectedClosingPaise;
+  final int? countedPaise;
+  final int? variancePaise;
+  final int nextOpeningSuggestionPaise;
+  final List<DayCloseShiftDto> shifts;
+  final List<DayCloseEntryDto> entries;
+
+  DayCloseDto.fromJson(Map<String, dynamic> j)
+      : date = j['date']?.toString() ?? '',
+        bills = _dcInt((j['summary'] as Map?)?['bills']),
+        salesPaise = _dcInt((j['summary'] as Map?)?['salesPaise']),
+        creditGivenPaise = _dcInt((j['summary'] as Map?)?['creditGivenPaise']),
+        totalInPaise = _dcInt((j['summary'] as Map?)?['totalInPaise']),
+        totalOutPaise = _dcInt((j['summary'] as Map?)?['totalOutPaise']),
+        netPaise = _dcInt((j['summary'] as Map?)?['netPaise']),
+        inByCategory = _dcIntMap((j['summary'] as Map?)?['inByCategory']),
+        outByCategory = _dcIntMap((j['summary'] as Map?)?['outByCategory']),
+        inByMode = _dcIntMap((j['summary'] as Map?)?['inByMode']),
+        openingPaise = _dcInt((j['drawer'] as Map?)?['openingPaise']),
+        cashInPaise = _dcInt((j['drawer'] as Map?)?['cashInPaise']),
+        cashOutPaise = _dcInt((j['drawer'] as Map?)?['cashOutPaise']),
+        betweenShiftsPaise = _dcInt((j['drawer'] as Map?)?['betweenShiftsPaise']),
+        expectedClosingPaise = _dcInt((j['drawer'] as Map?)?['expectedClosingPaise']),
+        countedPaise = ((j['drawer'] as Map?)?['countedPaise'] as num?)?.toInt(),
+        variancePaise = ((j['drawer'] as Map?)?['variancePaise'] as num?)?.toInt(),
+        nextOpeningSuggestionPaise = _dcInt((j['drawer'] as Map?)?['nextOpeningSuggestionPaise']),
+        shifts = [
+          for (final x in (j['shifts'] as List? ?? const []))
+            DayCloseShiftDto.fromJson(Map<String, dynamic>.from(x as Map))
+        ],
+        entries = [
+          for (final x in (j['entries'] as List? ?? const []))
+            DayCloseEntryDto.fromJson(Map<String, dynamic>.from(x as Map))
+        ];
 }
 
 // ---------------------------------------------------------------------------

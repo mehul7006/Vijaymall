@@ -126,10 +126,45 @@ class PosApi {
   // --- shifts (cash drawer) ------------------------------------------------
 
   /// `POST /pos/shifts/open` - 409 `SHIFT_ALREADY_OPEN` if one is open.
-  Future<ShiftViewDto> openShift(int openingFloatPaise) async {
-    final raw = await _client
-        .post('/pos/shifts/open', body: {'openingFloatPaise': openingFloatPaise});
+  ///
+  /// [mode] is how the day's cash starts: `CARRY_FORWARD` (the last closing),
+  /// `ZERO`, or `CUSTOM` ([openingFloatPaise] is the typed amount). Null sends
+  /// the old body (a plain float). [adjustmentPaise] adds (+) or deducts (-)
+  /// on top. 422 `OPENING_NEEDS_NOTE` when the result is not the last closing
+  /// and [note] is empty.
+  Future<ShiftViewDto> openShift(int openingFloatPaise,
+      {String? mode, int? adjustmentPaise, String? note}) async {
+    final raw = await _client.post('/pos/shifts/open', body: {
+      'openingFloatPaise': openingFloatPaise,
+      if (mode != null) 'openingMode': mode,
+      if (adjustmentPaise != null && adjustmentPaise != 0)
+        'adjustmentPaise': adjustmentPaise,
+      if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+    });
     return ShiftViewDto.fromJson(Map<String, dynamic>.from(raw as Map));
+  }
+
+  /// `GET /pos/shifts/opening-options` - the last closing and the ways to start.
+  Future<OpeningOptionsDto> openingOptions() async {
+    final raw = await _client.get('/pos/shifts/opening-options');
+    return OpeningOptionsDto.fromJson(Map<String, dynamic>.from(raw as Map));
+  }
+
+  /// `GET /pos/reports/day-close?date=` - every money in and out of the day,
+  /// the totals, the cash drawer and the shifts (whole shop).
+  Future<DayCloseDto> dayClose({String? date}) async {
+    final raw = await _client.get('/pos/reports/day-close',
+        query: {if (date != null) 'date': date});
+    return DayCloseDto.fromJson(Map<String, dynamic>.from(raw as Map));
+  }
+
+  /// `GET /pos/reports/day-close/receipt` - the day close report as printer text.
+  Future<ReceiptDto> dayCloseReceipt({String? date, int width = 32}) async {
+    final raw = await _client.get('/pos/reports/day-close/receipt', query: {
+      'width': '${width == 48 ? 48 : 32}',
+      if (date != null) 'date': date,
+    });
+    return ReceiptDto.fromJson(Map<String, dynamic>.from(raw as Map));
   }
 
   /// `GET /pos/shifts/current` - null when 404 (no open shift: a normal state).
@@ -239,6 +274,24 @@ class PosApi {
     final raw = await _client.get('/pos/sales/$id/receipt',
         query: {'width': '${width == 48 ? 48 : 32}'});
     return ReceiptDto.fromJson(Map<String, dynamic>.from(raw as Map));
+  }
+
+  /// `GET /pos/sales/{id}/whatsapp` - where the bill's WhatsApp message
+  /// stands: `{enabled, status (NONE|PENDING|SENT|FAILED), mobile, attempts, error, sentAt}`.
+  Future<Map<String, dynamic>> whatsappStatus(String saleId) async {
+    final raw = await _client.get('/pos/sales/$saleId/whatsapp');
+    return Map<String, dynamic>.from(raw as Map);
+  }
+
+  /// `POST /pos/sales/{id}/whatsapp` - send (or send again) the bill on
+  /// WhatsApp to [mobile], or to the number on the bill when blank. 409
+  /// `WHATSAPP_OFF` when the admin has switched it off.
+  Future<Map<String, dynamic>> sendWhatsapp(String saleId, {String? mobile, bool force = false}) async {
+    final raw = await _client.post('/pos/sales/$saleId/whatsapp', body: {
+      if (mobile != null && mobile.trim().isNotEmpty) 'mobile': mobile.trim(),
+      'force': force,
+    });
+    return Map<String, dynamic>.from(raw as Map);
   }
 
   /// `GET /pos/sales/{id}/returns/{returnId}/receipt` - credit-note text.

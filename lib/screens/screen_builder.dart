@@ -9,6 +9,8 @@ import '../screens/admin/admin_bank_screen.dart';
 import '../screens/admin/admin_purchases_screen.dart';
 import '../screens/admin/admin_stock_lots_screen.dart';
 import '../screens/admin/admin_labels_screen.dart';
+import '../screens/admin/admin_expenses_screen.dart';
+import '../screens/admin/admin_whatsapp_bills_screen.dart';
 import '../screens/admin/admin_gst_master_screen.dart';
 import '../screens/admin/admin_coupons_screen.dart';
 import '../screens/admin/admin_credit_screen.dart';
@@ -226,6 +228,10 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return AdminLabelsScreen(query: query);
     case 'gst-master':
       return const AdminGstMasterScreen();
+    case 'expenses':
+      return const AdminExpensesScreen();
+    case 'whatsapp-bills':
+      return const AdminWhatsAppBillsScreen();
     case 'credit':
       return const AdminCreditScreen();
     case 'stock-ops':

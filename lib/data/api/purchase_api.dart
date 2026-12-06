@@ -76,6 +76,15 @@ class PurchaseApi {
           .map((e) => SupplierRefundDto.fromJson(Map<String, dynamic>.from(e)))
           .toList();
 
+  /// `GET /admin/suppliers/{id}/credit-notes` - the supplier's debit notes
+  /// (credit notes), newest first, with what is used and still available.
+  Future<PPage<SupplierCreditNoteDto>> creditNotes(String id,
+          {int page = 0, int size = 20}) async =>
+      PPage.from(
+          await _client.get('/admin/suppliers/$id/credit-notes',
+              query: {'page': '$page', 'size': '$size'}),
+          SupplierCreditNoteDto.fromJson);
+
   // ---- purchases -----------------------------------------------------------
 
   Future<PurchaseDto> create(Map<String, dynamic> body, String key) async =>

@@ -193,6 +193,8 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/gst-master')) return 'GST and HSN master';
     if (route.startsWith('/admin/purchases')) return 'Purchases & suppliers';
     if (route.startsWith('/admin/bank')) return 'Bank and settlements';
+    if (route.startsWith('/admin/expenses')) return 'Expenses';
+    if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
     if (route.startsWith('/admin/push')) return 'Push notifications';
     if (route.startsWith('/admin/coupons')) return 'Coupons';
     if (route.startsWith('/admin/coin-rules')) return 'Coin rules';
@@ -1511,6 +1513,7 @@ const List<_SideGroup> _adminGroups = [
         '/admin/purchases'),
     _SideItem('card', 'Bank and settlements', 'બેંક અને સેટલમેન્ટ',
         '/admin/bank'),
+    _SideItem('coin', 'Expenses', 'ખર્ચ', '/admin/expenses'),
     _SideItem('card', 'Payment methods', 'ચુકવણી પદ્ધતિ', '/admin/payments'),
     _SideItem('coin', 'Credit (udhar)', 'ઉધાર', '/admin/credit'),
     _SideItem('coin', 'Refunds', 'રિફંડ', '/admin/system?tab=refunds'),
@@ -1537,6 +1540,8 @@ const List<_SideGroup> _adminGroups = [
         '/admin/system?tab=profile'),
     _SideItem('filter', 'Configuration', 'કન્ફિગરેશન',
         '/admin/system?tab=config'),
+    _SideItem('whatsapp', 'WhatsApp bills', 'વોટ્સએપ બિલ',
+        '/admin/whatsapp-bills'),
     _SideItem('box', 'Caches and logs', 'કેશ અને લૉગ',
         '/admin/system?tab=caches'),
     _SideItem('user', 'My profile', 'મારી પ્રોફાઇલ', '/admin/profile'),

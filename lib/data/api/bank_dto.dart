@@ -105,6 +105,28 @@ class AccountBook {
         lines = BankPage.fromJson(j['lines'], BookRow.fromJson);
 }
 
+/// `GET /admin/payments/paytm-notifications` row: one notification Paytm
+/// sent us (kind PAYMENT_STATUS, REFUND, REFUND_ARN, PAYMENT_ARN, DISPUTE,
+/// OTHER) and what was done with it.
+class PaytmNotificationRow {
+  final String id, kind, orderId, txnId, status, applied, linkedType, raw, receivedAt;
+  final int? amountPaise;
+  final bool verified;
+
+  PaytmNotificationRow.fromJson(Map<String, dynamic> j)
+      : id = _s(j['id']),
+        kind = _s(j['kind']),
+        orderId = _s(j['orderId']),
+        txnId = _s(j['txnId']),
+        status = _s(j['status']),
+        applied = _s(j['applied']),
+        linkedType = _s(j['linkedType']),
+        raw = _s(j['raw']),
+        receivedAt = _s(j['receivedAt']),
+        amountPaise = _ni(j['amountPaise']),
+        verified = _b(j['verified']);
+}
+
 class PayChannel {
   final String mode, moneyAccountId, provider, name, kind;
   final String? terminalId;

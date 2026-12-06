@@ -774,6 +774,7 @@ class _ConfigTabState extends State<_ConfigTab> {
         _fieldErrors
           ..clear()
           ..addAll(bad);
+        _openGroupsWith(bad.keys);
       });
       showToast(bad.values.first, 'error');
       return;
@@ -800,6 +801,7 @@ class _ConfigTabState extends State<_ConfigTab> {
         setState(() {
           (p['details']['fields'] as Map)
               .forEach((k, v) => _fieldErrors['$k'] = '$v');
+          _openGroupsWith(_fieldErrors.keys);
         });
       }
       showToast(e.code == 'CONFIG_KEY_MISSING'
@@ -998,6 +1000,115 @@ class _ConfigTabState extends State<_ConfigTab> {
     );
   }
 
+  /// Groups the admin has opened. Every group starts closed, showing only its
+  /// heading; tapping the heading opens or closes it. Only the display
+  /// changes: edits, typed text (kept in [_ctrls]) and errors are kept while a
+  /// group is closed, and Save still sends every edited key in one request.
+  final _open = <String>{};
+
+  /// Opens every group that holds one of these keys (used to show errors).
+  void _openGroupsWith(Iterable<String> keys) {
+    final v = _view;
+    if (v == null) return;
+    final wanted = keys.toSet();
+    for (final g in v.groups) {
+      if (g.items.any((it) => wanted.contains(it.key))) _open.add(g.group);
+    }
+  }
+
+  Widget _groupPanel(ConfigGroupDto g) {
+    final open = _open.contains(g.group);
+    final keys = {for (final it in g.items) it.key};
+    final changed = _edits.keys.where(keys.contains).length;
+    final errors = _fieldErrors.keys.where(keys.contains).length;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+        border: Border.all(color: errors > 0 ? AppColors.red : AppColors.line),
+        boxShadow: AppColors.sh1,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppTheme.cardRadius),
+              onTap: () => setState(() {
+                if (open) {
+                  _open.remove(g.group);
+                } else {
+                  _open.add(g.group);
+                }
+              }),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(g.label, style: _t(15, FontWeight.w800, AppColors.ink)),
+                          const SizedBox(height: 2),
+                          Text('${g.items.length} ${g.items.length == 1 ? gt('setting') : gt('settings')}',
+                              style: _t(11.5, FontWeight.w600, AppColors.ink3)),
+                        ],
+                      ),
+                    ),
+                    if (errors > 0) ...[
+                      _badge('$errors ${gt('error')}', AppColors.red),
+                      const SizedBox(width: 6),
+                    ],
+                    if (changed > 0) ...[
+                      _badge('$changed ${gt('changed')}', AppColors.green),
+                      const SizedBox(width: 6),
+                    ],
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 180),
+                      child: const Icon(Icons.expand_more, color: AppColors.ink2),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Divider(height: 1, color: AppColors.line),
+                  for (final it in g.items) _item(it),
+                  if (g.group == 'PAYTM')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: AppButton('Paytm machines and Test button',
+                          size: BtnSize.sm,
+                          variant: BtnVariant.secondary,
+                          onTap: () => go('/admin/bank?tab=machines')),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _badge(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(text, style: _t(11, FontWeight.w800, color)),
+      );
+
   @override
   Widget build(BuildContext context) {
     final v = _view;
@@ -1058,20 +1169,7 @@ class _ConfigTabState extends State<_ConfigTab> {
           ),
         for (final g in v.groups) ...[
           const SizedBox(height: 12),
-          CardPanel(
-            title: g.label,
-            child: Column(children: [
-              for (final it in g.items) _item(it),
-              if (g.group == 'PAYTM')
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: AppButton('Paytm machines and Test button',
-                      size: BtnSize.sm,
-                      variant: BtnVariant.secondary,
-                      onTap: () => go('/admin/bank?tab=machines')),
-                ),
-            ]),
-          ),
+          _groupPanel(g),
         ],
         const SizedBox(height: 12),
         AppButton(
@@ -1087,7 +1185,7 @@ class _ConfigTabState extends State<_ConfigTab> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final t in const ['razorpay', 'fcm', 'sms', 'email'])
+              for (final t in const ['razorpay', 'fcm', 'sms', 'email', 'whatsapp'])
                 AppButton('Test $t',
                     size: BtnSize.sm,
                     variant: BtnVariant.secondary,

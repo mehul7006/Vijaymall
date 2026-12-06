@@ -7,6 +7,7 @@ import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../data/api/purchase_api.dart' show PurchaseApi;
 import '../../data/api/purchase_dto.dart';
+import '../../data/bank_store.dart';
 import '../../data/ist.dart';
 import '../../data/purchase_file_view.dart';
 import '../../data/purchase_store.dart';
@@ -299,6 +300,12 @@ String modeLabel(String m) {
       return gt('Bank');
     case 'CHEQUE':
       return gt('Cheque');
+    case 'NEFT':
+      return 'NEFT';
+    case 'RTGS':
+      return 'RTGS';
+    case 'IMPS':
+      return 'IMPS';
     case 'CREDIT_NOTE':
       return gt('Credit note');
   }
@@ -308,11 +315,11 @@ String modeLabel(String m) {
 String gstModeLabel(String m) {
   switch (m.toUpperCase()) {
     case 'REGULAR':
-      return gt('Regular (input credit)');
+      return gt('With GST (input credit)');
     case 'COMPOSITION':
       return gt('Composition (tax in cost)');
     case 'NONE':
-      return gt('No GST');
+      return gt('Without GST');
   }
   return m;
 }
@@ -580,6 +587,157 @@ class _PPickFilterState extends State<PPickFilter> {
             }),
         ]),
       ],
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Payment mode and the bank account it goes through (bank ledger)
+// ---------------------------------------------------------------------------
+
+/// Ways to pay a supplier (or receive a refund). Every mode except CASH goes
+/// through a bank account and lands in that account's ledger.
+const kPayModes = <(String, String)>[
+  ('CASH', 'Cash'),
+  ('UPI', 'UPI'),
+  ('CARD', 'Card'),
+  ('CHEQUE', 'Cheque'),
+  ('NEFT', 'NEFT'),
+  ('RTGS', 'RTGS'),
+  ('IMPS', 'IMPS'),
+  ('BANK', 'Bank transfer'),
+];
+
+/// True when [mode] is paid from (or into) a bank account.
+bool isBankMode(String mode) => mode != 'CASH' && mode != 'CREDIT_NOTE';
+
+/// Label of the reference field for a mode.
+String refLabelFor(String mode) => switch (mode) {
+      'CHEQUE' => gt('Cheque number'),
+      'NEFT' || 'RTGS' || 'IMPS' || 'BANK' => gt('UTR / bank reference'),
+      'UPI' => gt('UPI reference'),
+      _ => gt('Reference (optional)'),
+    };
+
+/// Bank account picker shown under a payment mode. Non-cash: one active bank
+/// account is chosen for the user; several: the user must pick one when the
+/// shop rule `bankRequireAccount` is on (off: may be left empty and the
+/// server uses the default account); none: a hint, and the payment is saved
+/// without an account. CASH: shown only when more than one cash account is
+/// active (see [BankAccountPick.shows]).
+class BankAccountPick extends StatefulWidget {
+  const BankAccountPick(
+      {super.key, required this.value, required this.onChanged, this.error, this.mode});
+
+  final String? value;
+  final ValueChanged<String?> onChanged;
+  final String? error;
+
+  /// The payment mode; null = a bank mode.
+  final String? mode;
+
+  static List<String> _kinds(String? mode) =>
+      mode == 'CASH' ? const ['CASH'] : const ['BANK'];
+
+  /// Whether the picker belongs under [mode]: every bank mode, and CASH when
+  /// several cash accounts are active.
+  static bool shows(String mode) {
+    if (isBankMode(mode)) return true;
+    return mode == 'CASH' && BankStore.instance.active(const ['CASH']).length > 1;
+  }
+
+  /// The account to send for [mode]: [accountId] when it is an active
+  /// account of the right kind (bank for bank modes, cash for CASH), else
+  /// null (left over from another mode, or nothing to choose).
+  static String? accountFor(String mode, String? accountId) {
+    if (accountId == null || !shows(mode)) return null;
+    final ok = BankStore.instance.active(_kinds(mode)).any((a) => a.id == accountId);
+    return ok ? accountId : null;
+  }
+
+  /// The error to show when no account is chosen but one is needed, or null.
+  static String? check(String mode, String? accountId) {
+    if (!shows(mode) || accountFor(mode, accountId) != null) return null;
+    final store = BankStore.instance;
+    if (mode == 'CASH') {
+      // several cash drawers: say which one the money came from
+      return store.requireAccount ? gt('Choose the cash account') : null;
+    }
+    final banks = store.active(const ['BANK']);
+    return banks.length > 1 && store.requireAccount ? gt('Choose the bank account') : null;
+  }
+
+  @override
+  State<BankAccountPick> createState() => _BankAccountPickState();
+}
+
+class _BankAccountPickState extends State<BankAccountPick> {
+  @override
+  void initState() {
+    super.initState();
+    BankStore.instance.addListener(_changed);
+    BankStore.instance.loadAccountRule();
+    BankStore.instance.loadAccounts().then((_) => _autoPick());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoPick());
+  }
+
+  @override
+  void didUpdateWidget(BankAccountPick old) {
+    super.didUpdateWidget(old);
+    if (old.mode != widget.mode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoPick());
+    }
+  }
+
+  @override
+  void dispose() {
+    BankStore.instance.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+    _autoPick();
+  }
+
+  void _autoPick() {
+    if (!mounted) return;
+    final list = BankStore.instance.active(BankAccountPick._kinds(widget.mode));
+    final v = widget.value;
+    if (v != null && list.any((a) => a.id == v)) return;
+    // nothing chosen, or a choice of another kind (the mode changed)
+    if (list.length == 1) {
+      widget.onChanged(list.first.id);
+    } else if (v != null && BankStore.instance.accountsLoaded) {
+      widget.onChanged(null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = BankStore.instance;
+    final cash = widget.mode == 'CASH';
+    if (widget.mode != null && !BankAccountPick.shows(widget.mode!)) {
+      return const SizedBox.shrink();
+    }
+    final banks = store.active(BankAccountPick._kinds(widget.mode));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 10),
+      Text(cash ? gt('Cash account') : gt('From bank account'), style: pHead),
+      const SizedBox(height: 6),
+      if (!store.accountsLoaded)
+        const LinearProgressIndicator(minHeight: 2)
+      else if (banks.isEmpty)
+        Hint(cash
+            ? gt('No cash account is switched on.')
+            : gt('No bank account is set up yet, so this payment will not show in a bank ledger. Add your bank under Bank and money > Accounts.'))
+      else
+        PChoice<String>(
+          options: [for (final b in banks) (b.id, b.identifier.isEmpty ? b.name : '${b.name} · ${b.identifier}')],
+          value: widget.value,
+          onChanged: (v) => widget.onChanged(v),
+        ),
+      if (widget.error != null) PNote(widget.error!, error: true),
     ]);
   }
 }

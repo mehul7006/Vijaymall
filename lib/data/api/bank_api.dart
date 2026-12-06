@@ -1,5 +1,12 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
 import 'api_client.dart';
+import 'api_config.dart';
+import 'api_exception.dart';
 import 'bank_dto.dart';
+import 'session_store.dart';
 
 /// Bank module, ADMIN side (`71-bank-and-settlements.md`,
 /// `playbooks/P4-bank-settlements-receipts.md`, `73-paytm-terminal.md`).
@@ -60,6 +67,41 @@ class BankApi {
           {String? from, String? to, int page = 0, int size = 20}) async =>
       AccountBook.fromJson(_m(await _client.get('/admin/money-accounts/$id/book',
           query: _q({'from': from, 'to': to, 'page': page, 'size': size}))));
+
+  /// `GET /admin/money-accounts/{id}/book.csv` - the book as CSV text. Needs
+  /// the bearer token, so it is fetched here (like a purchase invoice file)
+  /// and the caller saves the bytes as a download.
+  Future<List<int>> bookCsv(String id, {String? from, String? to}) async {
+    final uri = Uri.parse(
+            '${ApiConfig.baseUrl}${ApiConfig.path('/admin/money-accounts/$id/book.csv')}')
+        .replace(queryParameters: _q({'from': from, 'to': to}));
+    Future<http.Response> fetch() => http.get(uri, headers: {
+          'Authorization': 'Bearer ${SessionStore.instance.accessToken ?? ''}',
+          'Accept': 'text/csv',
+        }).timeout(ApiConfig.receiveTimeout);
+    http.Response r;
+    try {
+      r = await fetch();
+      if (r.statusCode == 401) {
+        // Any authenticated call refreshes an expired token first.
+        await _client.get('/admin/money-accounts', query: {'size': '1'});
+        r = await fetch();
+      }
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw const ApiException(0, 'Could not reach the server. Check your connection.');
+    }
+    if (r.statusCode != 200) {
+      var msg = 'Could not download the book (${r.statusCode}).';
+      try {
+        final j = jsonDecode(utf8.decode(r.bodyBytes));
+        if (j is Map && j['message'] != null) msg = '${j['message']}';
+      } catch (_) {}
+      throw ApiException(r.statusCode, msg);
+    }
+    return r.bodyBytes;
+  }
 
   Future<void> addEntry(String id, Map<String, dynamic> body,
           {String? idempotencyKey}) =>
@@ -219,6 +261,15 @@ class BankApi {
   Future<TerminalTestResult> testTerminal(String id) async =>
       TerminalTestResult.fromJson(
           _m(await _client.post('/admin/payment-terminals/$id/test')));
+
+  /// `GET /admin/payments/paytm-notifications` - what Paytm told us, newest
+  /// first; [verified] false = the ones refused for a wrong checksum.
+  Future<BankPage<PaytmNotificationRow>> paytmNotifications(
+          {String? kind, bool? verified, int page = 0, int size = 20}) async =>
+      BankPage.fromJson(
+          await _client.get('/admin/payments/paytm-notifications',
+              query: _q({'kind': kind, 'verified': verified, 'page': page, 'size': size})),
+          PaytmNotificationRow.fromJson);
 
   // ---- payer detail ---------------------------------------------------------
 
