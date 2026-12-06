@@ -194,6 +194,8 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/purchases')) return 'Purchases & suppliers';
     if (route.startsWith('/admin/bank')) return 'Bank and settlements';
     if (route.startsWith('/admin/expenses')) return 'Expenses';
+    if (route.startsWith('/admin/salary')) return 'Staff salary';
+    if (route.startsWith('/admin/sales-register')) return 'Sales register';
     if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
     if (route.startsWith('/admin/push')) return 'Push notifications';
     if (route.startsWith('/admin/coupons')) return 'Coupons';
@@ -1521,10 +1523,12 @@ const List<_SideGroup> _adminGroups = [
   _SideGroup('people', 'People', 'લોકો', [
     _SideItem('users', 'Customers', 'ગ્રાહકો', '/admin/customers'),
     _SideItem('users', 'Staff', 'સ્ટાફ', '/admin/staff'),
+    _SideItem('coin', 'Staff salary', 'સ્ટાફ પગાર', '/admin/salary'),
     _SideItem('bell', 'Push notifications', 'પુશ નોટિફિકેશન', '/admin/push'),
   ]),
   _SideGroup('reports', 'Reports and counter', 'રિપોર્ટ અને કાઉન્ટર', [
     _SideItem('chart', 'Reports', 'રિપોર્ટ', '/admin/reports'),
+    _SideItem('ticket', 'Sales register', 'વેચાણ રજિસ્ટર', '/admin/sales-register'),
     _SideItem('clock', 'Cash drawer shifts', 'કેશ ડ્રોઅર શિફ્ટ',
         '/admin/counter?tab=shifts'),
     _SideItem('filter', 'Audit log', 'ઑડિટ લૉગ', '/admin/counter?tab=audit'),

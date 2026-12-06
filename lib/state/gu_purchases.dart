@@ -154,6 +154,9 @@ const Map<String, String> _guPurchasesBase = {
   'Products received': 'મળેલી વસ્તુઓ',
   'Find product': 'વસ્તુ શોધો',
   'Type a name, press Enter': 'નામ લખો, Enter દબાવો',
+  'Type a name or scan a barcode': 'નામ લખો અથવા બારકોડ સ્કેન કરો',
+  'Find product or scan barcode': 'વસ્તુ શોધો અથવા બારકોડ સ્કેન કરો',
+  'Added by barcode': 'બારકોડથી ઉમેર્યું',
   'in stock': 'સ્ટોકમાં',
   'Search for a product and tap it to add a line. Weighed items are counted in grams.':
       'વસ્તુ શોધી તેના પર ટેપ કરી લાઇન ઉમેરો. વજનથી વેચાતી વસ્તુ ગ્રામમાં ગણાય છે.',

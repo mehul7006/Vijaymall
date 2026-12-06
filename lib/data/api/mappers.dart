@@ -488,7 +488,7 @@ Order orderFromSummary(AdminSummaryDto dto, Map<String, PackRef> packs) {
 
 String _addressText(AddressDto? a) {
   if (a == null) return '';
-  return [a.line1, a.area, a.pincode].where((s) => (s ?? '').isNotEmpty).join(', ');
+  return a.text;
 }
 
 /// Backend `paymentMethod` is only ever `COD` or `ONLINE` (`CREDIT`/`HYBRID`
@@ -737,6 +737,11 @@ List<Address> addressesFromDtos(List<AddressDto> dtos) {
             detail: d.line1 ?? '',
             area: d.area ?? '',
             pincode: d.pincode ?? '',
+            houseNo: d.houseNo ?? '',
+            society: d.society ?? '',
+            landmark: d.landmark ?? '',
+            postOffice: d.postOffice ?? '',
+            city: d.city ?? '',
             phone: _addrPhone(d.phone),
             isDefault: d.isDefault,
           ))

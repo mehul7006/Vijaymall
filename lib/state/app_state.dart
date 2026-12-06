@@ -2931,7 +2931,7 @@ class AppState extends ChangeNotifier {
   ///
   /// Server-first: nothing is reported saved until the backend answers 2xx,
   /// and validation mirrors it exactly — `ProfileService` wants a 10-digit
-  /// mobile, `AddressInput` marks label/line1/area/pincode `@NotBlank` — so a
+  /// mobile, `AddressInput` wants a house number, area, city and pincode — so a
   /// doomed request never leaves the device. When the details save but the
   /// address does not, the message says precisely that instead of blaming the
   /// whole form.
@@ -2939,8 +2939,12 @@ class AppState extends ChangeNotifier {
     required String name,
     required String mobile,
     String label = '',
-    String line1 = '',
+    String houseNo = '',
+    String society = '',
     String area = '',
+    String landmark = '',
+    String postOffice = '',
+    String city = '',
     String pincode = '',
   }) async {
     final cleanName = name.trim();
@@ -2950,14 +2954,13 @@ class AppState extends ChangeNotifier {
       return 'Enter a 10-digit mobile number';
     }
     // The address block is optional; half of it is not.
-    final wantAddress = [label, line1, area, pincode]
+    // (the label alone is pre-filled with "Home", so it does not count)
+    final wantAddress = [houseNo, society, area, landmark, postOffice, city, pincode]
         .any((v) => v.trim().isNotEmpty);
     if (wantAddress) {
-      if (line1.trim().isEmpty) return 'Add your flat / street / house number';
-      if (area.trim().isEmpty) return 'Add the area / locality';
-      if (!RegExp(r'^\d{6}$').hasMatch(pincode.trim())) {
-        return 'Enter a valid 6-digit pincode';
-      }
+      final bad = addressError(
+          houseNo: houseNo, area: area, city: city, pincode: pincode);
+      if (bad != null) return bad;
     }
 
     if (!backendMode) {
@@ -2985,9 +2988,13 @@ class AppState extends ChangeNotifier {
       try {
         await Api.instance.auth.addAddress(
           label: label.trim().isEmpty ? 'Home' : label.trim(),
-          line1: line1.trim(),
-          area: area.trim(),
-          pincode: pincode.trim(),
+          houseNo: houseNo,
+          society: society,
+          area: area,
+          landmark: landmark,
+          postOffice: postOffice,
+          city: city,
+          pincode: pincode,
         );
         await refreshAddresses();
       } on ApiException catch (e) {
@@ -3029,44 +3036,70 @@ class AppState extends ChangeNotifier {
   // Addresses
   // -------------------------------------------------------------------------
 
-  /// Saves a delivery address locally and (in backend mode) on the server.
-  ///
-  /// The backend's schema is `{label, line1, area, pincode, isDefault}` with
-  /// `area` and `pincode` required, so both are collected and validated here
-  /// — a missing one is reported before any request is made.
-  String? addAddress(
-    String label,
-    String detail,
-    String phone, {
+  /// The first problem with an address in parts, or null when it can be
+  /// saved. Mirrors the backend's `AddressInput`: house / flat number, area,
+  /// city and a 6-digit pincode are required; society, landmark and post
+  /// office are optional.
+  static String? addressError({
+    required String houseNo,
     required String area,
+    required String city,
     required String pincode,
   }) {
-    if (detail.trim().isEmpty) return 'Add the full delivery address';
+    if (houseNo.trim().isEmpty) return 'Add the house / flat number';
     if (area.trim().isEmpty) return 'Add the area / locality';
+    if (city.trim().isEmpty) return 'Add the city';
     if (!RegExp(r'^\d{6}$').hasMatch(pincode.trim())) {
       return 'Enter a valid 6-digit pincode';
     }
+    return null;
+  }
+
+  /// Saves a delivery address locally and (in backend mode) on the server.
+  ///
+  /// The address goes in parts (house / flat number, society, area, landmark,
+  /// post office, city, pincode); a missing required part is reported before
+  /// any request is made.
+  String? addAddress(
+    String label,
+    String phone, {
+    required String houseNo,
+    String society = '',
+    required String area,
+    String landmark = '',
+    String postOffice = '',
+    required String city,
+    required String pincode,
+  }) {
+    final bad = addressError(
+        houseNo: houseNo, area: area, city: city, pincode: pincode);
+    if (bad != null) return bad;
     // Phone is optional now: blank or exactly 10 digits.
     if (digits(phone).isNotEmpty && digits(phone).length != 10) {
       return 'Enter a valid 10-digit phone number';
     }
-    final cleanLabel = label.trim().isEmpty ? 'Address' : label.trim();
-    final cleanDetail = detail.trim();
-    final cleanArea = area.trim();
-    final cleanPin = pincode.trim();
-    addresses.add(Address(
-        id: 'addr${addresses.length + 1}',
-        label: cleanLabel,
-        detail: cleanDetail,
-        area: cleanArea,
-        pincode: cleanPin,
-        phone: phone.trim()));
+    final a = Address(
+      id: 'addr${addresses.length + 1}',
+      label: label.trim().isEmpty ? 'Address' : label.trim(),
+      // what the server stores as line1: house number and society joined
+      detail: [houseNo.trim(), society.trim()]
+          .where((s) => s.isNotEmpty)
+          .join(', '),
+      houseNo: houseNo.trim(),
+      society: society.trim(),
+      area: area.trim(),
+      landmark: landmark.trim(),
+      postOffice: postOffice.trim(),
+      city: city.trim(),
+      pincode: pincode.trim(),
+      phone: phone.trim(),
+    );
+    addresses.add(a);
     _changed();
     // Backend mode: also persist to `/me/addresses`, then re-sync ids.
     if (backendMode) {
       ApiException.clearFields();
-      addressSync = _apiAddAddress(
-          cleanLabel, cleanDetail, cleanArea, cleanPin, digits(phone));
+      addressSync = _apiAddAddress(a, digits(phone));
       unawaited(addressSync);
     }
     return null;
@@ -3083,6 +3116,11 @@ class AppState extends ChangeNotifier {
         id,
         label: a.first.label,
         line1: a.first.detail,
+        houseNo: a.first.houseNo,
+        society: a.first.society,
+        landmark: a.first.landmark,
+        postOffice: a.first.postOffice,
+        city: a.first.city,
         area: a.first.area,
         pincode: a.first.pincode,
         phone: digits(a.first.phone),
@@ -4963,15 +5001,17 @@ class AppState extends ChangeNotifier {
     _changed();
   }
 
-  Future<ApiException?> _apiAddAddress(
-      String label, String detail, String area, String pincode,
-      [String phone = '']) async {
+  Future<ApiException?> _apiAddAddress(Address a, [String phone = '']) async {
     try {
       await Api.instance.auth.addAddress(
-        label: label,
-        line1: detail,
-        area: area,
-        pincode: pincode,
+        label: a.label,
+        houseNo: a.houseNo,
+        society: a.society,
+        area: a.area,
+        landmark: a.landmark,
+        postOffice: a.postOffice,
+        city: a.city,
+        pincode: a.pincode,
         phone: phone,
       );
       await refreshAddresses();

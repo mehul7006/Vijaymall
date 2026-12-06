@@ -40,8 +40,12 @@ class _SetupScreenState extends State<SetupScreen> {
   final _name = TextEditingController();
   final _mobile = TextEditingController();
   final _label = TextEditingController();
-  final _line1 = TextEditingController();
+  final _houseNo = TextEditingController();
+  final _society = TextEditingController();
   final _area = TextEditingController();
+  final _landmark = TextEditingController();
+  final _postOffice = TextEditingController();
+  final _city = TextEditingController();
   final _pincode = TextEditingController();
 
   bool _busy = false;
@@ -76,8 +80,12 @@ class _SetupScreenState extends State<SetupScreen> {
     _name.dispose();
     _mobile.dispose();
     _label.dispose();
-    _line1.dispose();
+    _houseNo.dispose();
+    _society.dispose();
     _area.dispose();
+    _landmark.dispose();
+    _postOffice.dispose();
+    _city.dispose();
     _pincode.dispose();
     super.dispose();
   }
@@ -93,8 +101,12 @@ class _SetupScreenState extends State<SetupScreen> {
             label: 'Name', required: true, max: 80) ??
         Validators.mobile(digits(_mobile.text)) ??
         Validators.text(_label.text, label: 'Label', max: 30) ??
-        Validators.text(_line1.text, label: 'Address', max: 200) ??
+        Validators.text(_houseNo.text, label: 'House / flat number', max: 60) ??
+        Validators.text(_society.text, label: 'Society / building', max: 120) ??
         Validators.text(_area.text, label: 'Area', max: 80) ??
+        Validators.text(_landmark.text, label: 'Landmark', max: 120) ??
+        Validators.text(_postOffice.text, label: 'Post office', max: 80) ??
+        Validators.text(_city.text, label: 'City', max: 80) ??
         Validators.pincode(_pincode.text.trim());
     if (bad != null) {
       setState(() => _err = gt(bad));
@@ -108,8 +120,12 @@ class _SetupScreenState extends State<SetupScreen> {
       name: _name.text,
       mobile: _mobile.text,
       label: _label.text,
-      line1: _line1.text,
+      houseNo: _houseNo.text,
+      society: _society.text,
       area: _area.text,
+      landmark: _landmark.text,
+      postOffice: _postOffice.text,
+      city: _city.text,
       pincode: _pincode.text,
     );
     if (!mounted) return;
@@ -305,36 +321,74 @@ class _SetupScreenState extends State<SetupScreen> {
               ),
               FieldRow(
                 children: [
-                    AppField(
-                      label: gu ? 'લેબલ' : 'Label',
-                      controller: _label,
-                      placeholder: gu ? 'ઘર' : 'Home',
-                      maxLength: 20,
-                    ),
-                    AppField(
-                      label: gu ? 'પિનકોડ' : 'Pincode',
-                      controller: _pincode,
-                      numeric: true,
-                      maxLength: 6,
-                      placeholder: '380015',
-                    ),
+                  AppField(
+                    label: gu ? 'લેબલ' : 'Label',
+                    controller: _label,
+                    placeholder: gu ? 'ઘર' : 'Home',
+                    maxLength: 20,
+                  ),
+                  AppField(
+                    label: gu ? 'ઘર / ફ્લેટ નંબર' : 'House / Flat no.',
+                    controller: _houseNo,
+                    placeholder: 'B-402',
+                    maxLength: 60,
+                  ),
                 ],
               ),
               const SizedBox(height: 10),
-              AppField(
-                label: gu ? 'સરનામું' : 'Address',
-                controller: _line1,
-                placeholder: gu
-                    ? 'ફ્લેટ, સ્ટ્રીટ, લેન્ડમાર્ક'
-                    : 'Flat, street, landmark',
-                maxLength: 90,
+              FieldRow(
+                children: [
+                  AppField(
+                    label: gu ? 'સોસાયટી / બિલ્ડિંગ' : 'Society / Building',
+                    controller: _society,
+                    placeholder: gu
+                        ? 'સોસાયટી, બિલ્ડિંગ અથવા શેરી'
+                        : 'Society, building or street',
+                    maxLength: 120,
+                  ),
+                  AppField(
+                    label: gu ? 'વિસ્તાર' : 'Area',
+                    controller: _area,
+                    placeholder: gu ? 'લોકલિટી' : 'Locality',
+                    maxLength: 80,
+                  ),
+                ],
               ),
               const SizedBox(height: 10),
-              AppField(
-                label: gu ? 'વિસ્તાર' : 'Area',
-                controller: _area,
-                placeholder: gu ? 'લોકલિટી' : 'Locality',
-                maxLength: 40,
+              FieldRow(
+                children: [
+                  AppField(
+                    label: gu ? 'લેન્ડમાર્ક (વૈકલ્પિક)' : 'Landmark (optional)',
+                    controller: _landmark,
+                    placeholder:
+                        gu ? 'મંદિર, શાળા પાસે…' : 'Near temple, school…',
+                    maxLength: 120,
+                  ),
+                  AppField(
+                    label: gu ? 'પોસ્ટ ઓફિસ (વૈકલ્પિક)' : 'Post office (optional)',
+                    controller: _postOffice,
+                    placeholder: gu ? 'પોસ્ટ ઓફિસ' : 'Post office',
+                    maxLength: 80,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              FieldRow(
+                children: [
+                  AppField(
+                    label: gu ? 'શહેર' : 'City',
+                    controller: _city,
+                    placeholder: gu ? 'શહેર / ગામ' : 'City / village',
+                    maxLength: 80,
+                  ),
+                  AppField(
+                    label: gu ? 'પિનકોડ' : 'Pincode',
+                    controller: _pincode,
+                    numeric: true,
+                    maxLength: 6,
+                    placeholder: '390007',
+                  ),
+                ],
               ),
             ],
           ),

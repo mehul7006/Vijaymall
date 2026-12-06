@@ -12,6 +12,7 @@ library;
 import '../ist.dart';
 import 'pos_dto.dart';
 import 'flash_dto.dart';
+import '../models.dart' show addressLine;
 
 // ---------------------------------------------------------------------------
 // Auth / user
@@ -229,7 +230,28 @@ class AddressDto {
   /// Optional contact number (blank or 10 digits).
   String? phone;
 
-  AddressDto({this.id, this.label, this.line1, this.area, this.pincode, this.isDefault = false, this.phone});
+  /// Address parts. Null on addresses saved before addresses had parts
+  /// (those only have [line1]); [line1] is then the whole street line.
+  String? houseNo;
+  String? society;
+  String? landmark;
+  String? postOffice;
+  String? city;
+
+  AddressDto({
+    this.id,
+    this.label,
+    this.line1,
+    this.area,
+    this.pincode,
+    this.isDefault = false,
+    this.phone,
+    this.houseNo,
+    this.society,
+    this.landmark,
+    this.postOffice,
+    this.city,
+  });
 
   AddressDto.fromJson(Map<String, dynamic> j)
       : id = j['id']?.toString(),
@@ -238,8 +260,28 @@ class AddressDto {
         area = j['area']?.toString(),
         pincode = j['pincode']?.toString(),
         phone = j['phone']?.toString(),
+        houseNo = j['houseNo']?.toString(),
+        society = j['society']?.toString(),
+        landmark = j['landmark']?.toString(),
+        postOffice = j['postOffice']?.toString(),
+        city = j['city']?.toString(),
         isDefault = j['isDefault'] as bool? ?? false;
+
+  /// The whole address on one line: house number, society, landmark, area,
+  /// post office, city and pincode (or the older street line, area and
+  /// pincode when it has no parts).
+  String get text => addressLine(
+        houseNo: houseNo,
+        society: society,
+        line1: line1,
+        landmark: landmark,
+        area: area,
+        postOffice: postOffice,
+        city: city,
+        pincode: pincode,
+      );
 }
+
 
 class OrderItemDto {
   String? productId;

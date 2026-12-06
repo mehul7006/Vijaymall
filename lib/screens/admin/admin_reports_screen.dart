@@ -10,6 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/app_icon.dart';
+import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/panels.dart';
@@ -343,6 +344,13 @@ class _ReportsBodyState extends State<_ReportsBody> {
                   title: gt('Reports'),
                   sub: gt('Revenue · stock movement · top products'),
                   bell: false,
+                  actions: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 14),
+                      child: AppButton(gt('Sales register'),
+                          size: BtnSize.sm, variant: BtnVariant.secondary, onTap: () => go('/admin/sales-register')),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 _ReportTabs(

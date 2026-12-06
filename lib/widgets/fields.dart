@@ -57,12 +57,21 @@ class AppField extends StatefulWidget {
 class _AppFieldState extends State<AppField> {
   bool _focused = false;
 
-  late final TextEditingController _ctrl =
+  late TextEditingController _ctrl =
       widget.controller ?? TextEditingController(text: widget.value);
 
   @override
   void didUpdateWidget(covariant AppField old) {
     super.didUpdateWidget(old);
+    // The parent may hand this field a different controller (for example a
+    // list of lines where one was added or removed and Flutter reused this
+    // element for another line). Always show the controller we were given,
+    // or every line would edit the first line's text.
+    if (old.controller != widget.controller) {
+      if (old.controller == null) _ctrl.dispose();
+      _ctrl = widget.controller ?? TextEditingController(text: widget.value);
+      return;
+    }
     // Only push the incoming value when it genuinely differs from what the
     // field already shows. `TextEditingController.text = x` resets the
     // selection to `collapsed(-1)`, so calling it on every keystroke (the

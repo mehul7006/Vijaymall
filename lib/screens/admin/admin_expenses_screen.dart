@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/api/api_client.dart' show newIdempotencyKey;
 import '../../data/api/api_exception.dart';
 import '../../data/api/expense_api.dart';
+import '../../data/api/payroll_api.dart';
 import '../../data/bank_store.dart';
 import '../../data/ist.dart';
 import '../../state/app_state.dart' show money;
@@ -18,6 +19,11 @@ import '../../widgets/panels.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import 'admin_bank_common.dart' show kindLabel;
+import 'admin_salary_screen.dart' show salaryRs;
+
+/// True for a head salary is paid under (its name has "salary" in it), the
+/// same rule as the backend: such an expense must say which worker is paid.
+bool isSalaryHead(String name) => name.toLowerCase().contains('salary');
 
 /// `#/admin/expenses` - other expenses of the shop (rent, electricity,
 /// salary, tea...). Each is paid from any money account the admin picks (cash,
@@ -25,7 +31,11 @@ import 'admin_bank_common.dart' show kindLabel;
 /// comes off that account's balance at once (it shows in the account's book,
 /// Bank and settlements > Accounts). Cancelling puts the money back.
 class AdminExpensesScreen extends StatefulWidget {
-  const AdminExpensesScreen({super.key});
+  const AdminExpensesScreen({super.key, this.payStaffId});
+
+  /// Opens the add form straight away as a salary paid to this worker
+  /// (`#/admin/expenses?payStaff={id}`, from the staff salary page).
+  final String? payStaffId;
 
   @override
   State<AdminExpensesScreen> createState() => _AdminExpensesScreenState();
@@ -65,7 +75,10 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
     super.initState();
     BankStore.instance.addListener(_bankChanged);
     BankStore.instance.loadAccounts();
-    _load();
+    _load().then((_) {
+      final id = widget.payStaffId;
+      if (id != null && mounted) _add(payStaffId: id);
+    });
   }
 
   @override
@@ -175,12 +188,12 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
     _load();
   }
 
-  Future<void> _add() async {
+  Future<void> _add({String? payStaffId}) async {
     final ok = await showAppSheet<bool>(
       context: context,
-      title: gt('Add expense'),
+      title: payStaffId == null ? gt('Add expense') : gt('Pay salary'),
       sub: gt('It comes off the chosen account (cash, bank, UPI, card machine or gateway) at once'),
-      builder: (_) => _ExpenseForm(heads: _heads.where((h) => h.active).toList()),
+      builder: (_) => _ExpenseForm(heads: _heads.where((h) => h.active).toList(), payStaffId: payStaffId),
     );
     if (ok == true) _load();
   }
@@ -398,9 +411,12 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
 // ---------------------------------------------------------------------------
 
 class _ExpenseForm extends StatefulWidget {
-  const _ExpenseForm({required this.heads});
+  const _ExpenseForm({required this.heads, this.payStaffId});
 
   final List<ExpenseHead> heads;
+
+  /// Pre-picks the salary head and this worker.
+  final String? payStaffId;
 
   @override
   State<_ExpenseForm> createState() => _ExpenseFormState();
@@ -415,6 +431,20 @@ class _ExpenseFormState extends State<_ExpenseForm> {
   String? _headId;
   String? _accountId;
   DateTime? _date; // null = today, now
+  /// Workers a salary can be paid to (loaded once); null while loading.
+  List<PayrollStaff>? _staff;
+  String? _staffId;
+
+  /// Workers the salary can be paid to: those still working, those who left
+  /// but are still owed salary, and the one already picked (e.g. from a
+  /// worker's page). Staff who left with nothing pending are not listed.
+  List<PayrollStaff> get _payable =>
+      (_staff ?? const <PayrollStaff>[]).where((x) => x.active || x.payablePaise > 0 || x.id == _staffId).toList();
+
+  bool get _salary {
+    final h = _heads.where((h) => h.id == _headId);
+    return h.isNotEmpty && isSalaryHead(h.first.name);
+  }
   Map<String, String> _err = {};
   bool _busy = false;
   final String _key = newIdempotencyKey();
@@ -425,6 +455,28 @@ class _ExpenseFormState extends State<_ExpenseForm> {
     BankStore.instance.addListener(_changed);
     BankStore.instance.loadAccounts().then((_) => _defaultAccount());
     WidgetsBinding.instance.addPostFrameCallback((_) => _defaultAccount());
+    _staffId = widget.payStaffId;
+    if (widget.payStaffId != null) {
+      final h = _heads.where((h) => isSalaryHead(h.name));
+      if (h.isNotEmpty) _headId = h.first.id;
+    }
+    _loadStaff();
+  }
+
+  Future<void> _loadStaff() async {
+    try {
+      final l = await PayrollApi.instance.list();
+      if (!mounted) return;
+      setState(() => _staff = l.staff);
+      // paying one worker: suggest what they are owed
+      final pre = l.staff.where((s) => s.id == widget.payStaffId);
+      if (pre.isNotEmpty && pre.first.payablePaise > 0 && _amount.text.isEmpty) {
+        final p = pre.first.payablePaise;
+        _amount.text = p % 100 == 0 ? '${p ~/ 100}' : (p / 100).toStringAsFixed(2);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _staff = const []);
+    }
   }
 
   @override
@@ -493,6 +545,9 @@ class _ExpenseFormState extends State<_ExpenseForm> {
     if (_headId == null) err['headId'] = gt('Choose what the expense is for');
     if (paise == null || paise < 1) err['amountPaise'] = gt('Enter the amount');
     if (_accountId == null) err['moneyAccountId'] = gt('Choose where the money was paid from');
+    if (_salary && _staffId == null && _payable.isNotEmpty) {
+      err['staffId'] = gt('Choose the staff member this salary is paid to');
+    }
     if (err.isNotEmpty) {
       setState(() => _err = err);
       return;
@@ -511,6 +566,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
         'moneyAccountId': _accountId,
         // an earlier day is booked at noon India time on that day
         if (!isToday) 'paidAt': '${_day(d)}T12:00:00+05:30',
+        if (_salary && _staffId != null) 'staffId': _staffId,
         if (_paidTo.text.trim().isNotEmpty) 'paidTo': _paidTo.text.trim(),
         if (_ref.text.trim().isNotEmpty) 'reference': _ref.text.trim(),
         if (_note.text.trim().isNotEmpty) 'note': _note.text.trim(),
@@ -554,6 +610,33 @@ class _ExpenseFormState extends State<_ExpenseForm> {
             AppChip('+ New head', small: true, selected: false, onTap: _newHead),
           ]),
           _error('headId'),
+          if (_salary) ...[
+            const SizedBox(height: 12),
+            Text(gt('Paid to staff'), style: _t(13, FontWeight.w800, AppColors.ink2)),
+            const SizedBox(height: 6),
+            if (_staff == null)
+              const LinearProgressIndicator(minHeight: 2)
+            else if (_payable.isEmpty)
+              Hint(gt(_staff!.isEmpty
+                  ? 'No staff added yet. Add workers under Staff salary to keep track of what each is owed.'
+                  : 'No working staff, and nothing is pending for staff who left.'))
+            else
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final st in _payable)
+                  AppChip(
+                    (st.active ? '' : '${gt('Left')}: ') +
+                    (st.payablePaise > 0
+                        ? '${st.name} · ${gt('to pay')} ${salaryRs(st.payablePaise)}'
+                        : st.payablePaise < 0
+                            ? '${st.name} · ${gt('advance')} ${salaryRs(-st.payablePaise)}'
+                            : st.name),
+                    small: true,
+                    selected: _staffId == st.id,
+                    onTap: () => setState(() => _staffId = st.id),
+                  ),
+              ]),
+            _error('staffId'),
+          ],
           const SizedBox(height: 12),
           AppField(label: gt('Amount (₹)'), controller: _amount, numeric: true, error: _err['amountPaise']),
           const SizedBox(height: 12),

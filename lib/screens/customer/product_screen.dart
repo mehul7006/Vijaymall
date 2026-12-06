@@ -16,6 +16,7 @@ import '../../widgets/panels.dart';
 import '../../widgets/store_kit.dart';
 import '../../widgets/store_layout.dart';
 import '../../widgets/product_card.dart';
+import '../../widgets/product_gallery.dart';
 import '../../widgets/toast.dart';
 import '../../widgets/require_signin.dart';
 import 'missing_screen.dart';
@@ -57,6 +58,18 @@ class _ProductBody extends StatefulWidget {
 }
 
 class _ProductBodyState extends State<_ProductBody> {
+  /// The pack whose pictures the gallery shows: the chosen pack, else the
+  /// first one the server knows.
+  String? _galleryId(Product p) {
+    if (_vi >= 0 && _vi < p.variants.length && p.variants[_vi].backendId != null) {
+      return p.variants[_vi].backendId;
+    }
+    for (final v in p.variants) {
+      if (v.backendId != null) return v.backendId;
+    }
+    return null;
+  }
+
   /// Mirrors the prototype's `ui.pdProduct` / `ui.pdVariant` / `ui.pdQty`.
   String _pid = '';
   int _vi = 0;
@@ -276,7 +289,10 @@ class _ProductBodyState extends State<_ProductBody> {
                               ],
                             ),
                             clipBehavior: Clip.antiAlias,
-                            child: ProductArtView(p.art, size: art),
+                            child: ProductGallery(
+                                art: p.art,
+                                backendId: _galleryId(p),
+                                size: art),
                           ),
                         ),
                       ),

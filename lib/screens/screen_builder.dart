@@ -30,6 +30,8 @@ import '../screens/admin/admin_product_edit_screen.dart';
 import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_shop_settings_screen.dart';
 import '../screens/admin/admin_staff_screen.dart';
+import '../screens/admin/admin_salary_screen.dart';
+import '../screens/admin/admin_sales_register_screen.dart';
 import '../screens/admin/admin_customers_screen.dart';
 import '../screens/admin/admin_stock_ops_screen.dart';
 import '../screens/admin/admin_stock_report_screen.dart';
@@ -192,6 +194,8 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return const AdminCoinRulesScreen();
     case 'reports':
       return const AdminReportsScreen();
+    case 'sales-register':
+      return AdminSalesRegisterScreen(query: query);
     case 'stock-report':
       return const AdminStockReportScreen();
     case 'counter':
@@ -229,7 +233,15 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
     case 'gst-master':
       return const AdminGstMasterScreen();
     case 'expenses':
-      return const AdminExpensesScreen();
+      return AdminExpensesScreen(payStaffId: query['payStaff']);
+    case 'salary':
+      if (segs.length > 2 && segs[2] == 'register') {
+        return AdminSalaryRegisterScreen(month: query['month']);
+      }
+      if (segs.length > 2 && segs[2].isNotEmpty) {
+        return AdminSalaryStaffScreen(staffId: segs[2]);
+      }
+      return const AdminSalaryScreen();
     case 'whatsapp-bills':
       return const AdminWhatsAppBillsScreen();
     case 'credit':

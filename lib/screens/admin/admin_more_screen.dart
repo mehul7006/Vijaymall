@@ -82,6 +82,7 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('store', 'Shop settings',
                                 '/admin/shop-settings'),
                             _navRow('users', 'Staff', '/admin/staff'),
+                            _navRow('coin', 'Staff salary', '/admin/salary'),
                             _navRow('users', 'Customers', '/admin/customers'),
                             _navRow('card', 'Payment methods',
                                 '/admin/payments'),
@@ -98,6 +99,7 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('grid', 'Units', '/admin/units'),
                             _navRow('grid', 'Categories', '/admin/categories'),
                             _navRow('chart', 'Reports', '/admin/reports'),
+                            _navRow('chart', 'Sales register', '/admin/sales-register'),
                             _navRow(
                                 'filter', 'Stock report', '/admin/stock-report'),
                             _navRow('box', 'Stock in & count',
