@@ -197,6 +197,9 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/salary')) return 'Staff salary';
     if (route.startsWith('/admin/sales-register')) return 'Sales register';
     if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
+    if (route.startsWith('/admin/whatsapp')) return 'WhatsApp messages';
+    if (route.startsWith('/admin/printers')) return 'Printers';
+    if (route.startsWith('/admin/updates')) return 'Version and updates';
     if (route.startsWith('/admin/push')) return 'Push notifications';
     if (route.startsWith('/admin/coupons')) return 'Coupons';
     if (route.startsWith('/admin/coin-rules')) return 'Coin rules';
@@ -1544,6 +1547,9 @@ const List<_SideGroup> _adminGroups = [
         '/admin/system?tab=profile'),
     _SideItem('filter', 'Configuration', 'કન્ફિગરેશન',
         '/admin/system?tab=config'),
+    _SideItem('whatsapp', 'WhatsApp messages', 'વોટ્સએપ સંદેશા', '/admin/whatsapp'),
+    _SideItem('ticket', 'Printers', 'પ્રિન્ટર', '/admin/printers'),
+    _SideItem('refresh', 'Version and updates', 'વર્ઝન અને અપડેટ', '/admin/updates'),
     _SideItem('whatsapp', 'WhatsApp bills', 'વોટ્સએપ બિલ',
         '/admin/whatsapp-bills'),
     _SideItem('box', 'Caches and logs', 'કેશ અને લૉગ',

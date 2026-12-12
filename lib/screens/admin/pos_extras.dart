@@ -11,7 +11,7 @@ import '../../data/api/dto.dart';
 import '../../data/api/pos_api.dart' show PosApi;
 import '../../data/api/pos_dto.dart';
 import '../../data/local_store.dart';
-import '../../data/print_text.dart';
+import '../../data/printing.dart';
 import '../../data/validators.dart';
 import '../../provider/state_scope.dart';
 import '../../state/app_state.dart';
@@ -301,8 +301,8 @@ class _PosReceiptBoxState extends State<PosReceiptBox> {
             block: true,
             onTap: _r == null
                 ? null
-                : () {
-                    final ok = printText(_r!.text,
+                : () async {
+                    final ok = await printReceipt(_r!.text,
                         width: _width, title: widget.title);
                     if (!ok) {
                       showToast(

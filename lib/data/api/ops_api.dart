@@ -1,5 +1,6 @@
 import 'api_client.dart';
 import 'dto_ops.dart';
+import 'system_api.dart' show MasterLock;
 
 /// Admin operations from `20-orders-payments-admin-config.md`: refunds, shop
 /// profile (hours / pause switch / logo), the generic configuration screen,
@@ -61,7 +62,8 @@ class OpsApi {
   // ---- configuration -------------------------------------------------------
 
   Future<ConfigViewDto> getConfig() async {
-    final raw = await _client.get('/admin/config');
+    final raw = await _client.get('/admin/config',
+        headers: MasterLock.instance.headers);
     return ConfigViewDto.fromJson(Map<String, dynamic>.from(raw as Map));
   }
 
@@ -72,7 +74,7 @@ class OpsApi {
       'changes': [
         for (final e in changes.entries) {'key': e.key, 'value': e.value}
       ],
-    });
+    }, headers: MasterLock.instance.headers);
     return ConfigViewDto.fromJson(Map<String, dynamic>.from(raw as Map));
   }
 
@@ -84,7 +86,7 @@ class OpsApi {
         .toList();
   }
 
-  /// `POST /admin/config/test/{razorpay|fcm|sms|email}` - always 200; read
+  /// `POST /admin/config/test/{razorpay|fcm|sms|email|whatsapp}` - always 200; read
   /// `ok` / `message`. Uses the **saved** values.
   Future<TestResultDto> testConfig(String target,
       {Map<String, String>? args}) async {

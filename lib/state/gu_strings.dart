@@ -23,6 +23,7 @@ import 'gu_push.dart';
 import 'gu_shell.dart';
 import 'gu_store.dart';
 import 'gu_payroll.dart';
+import 'gu_system.dart';
 
 /// Central English -> Gujarati lookup for shared widgets (buttons, toasts,
 /// sheet titles, field labels, pills, empty states). Screens that already use
@@ -42,7 +43,7 @@ String gt(String en) {
   if (hit != null) return hit;
   final fl = guFlash[en];
   if (fl != null) return fl;
-  final pr = guPayroll[en] ?? guSalesRegister[en];
+  final pr = guPayroll[en] ?? guSalesRegister[en] ?? guSystem[en];
   if (pr != null) return pr;
   final gb = guBank[en] ?? kGuAuditFix[en] ?? guTillfix[en] ?? guBankfix[en] ?? guGst[en] ?? guGst2[en] ?? guCore10[en] ?? guCore20[en] ?? guCore40[en] ?? guP1[en] ?? guLots[en] ?? guLabels[en] ?? guCounter[en] ?? guPurchases[en] ?? guCore[en];
   if (gb != null) return gb;

@@ -10,6 +10,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
+import '../../widgets/version_widgets.dart';
 import '../../state/gu_strings.dart';
 
 /// `#/admin/more` — shortcut links, session actions and store footer.
@@ -92,6 +93,11 @@ class _MoreBodyState extends State<_MoreBody> {
                                 '/admin/system?tab=refunds'),
                             _navRow('filter', 'Configuration',
                                 '/admin/system?tab=config'),
+                            _navRow('whatsapp', 'WhatsApp messages',
+                                '/admin/whatsapp'),
+                            _navRow('ticket', 'Printers', '/admin/printers'),
+                            _navRow('refresh', 'Version and updates',
+                                '/admin/updates'),
                             _navRow('whatsapp', 'WhatsApp bills',
                                 '/admin/whatsapp-bills'),
                             _navRow('box', 'Caches & logs',
@@ -186,6 +192,8 @@ class _MoreBodyState extends State<_MoreBody> {
                                 color: AppColors.ink3,
                               ),
                             ),
+                            // 7 taps: master password, then the hidden settings
+                            const VersionTap(),
                           ],
                         ),
                       ),
