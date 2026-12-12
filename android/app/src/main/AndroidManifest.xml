@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Without this a release build cannot reach the shop server. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
-        android:label="vijay_super_mall"
+        android:label="Vijay Super Mall"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

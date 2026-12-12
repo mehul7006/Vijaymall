@@ -7,6 +7,7 @@ import '../customer/missing_screen.dart';
 import 'admin_purchases_reports.dart' show showPriceHistory;
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
+import '../../data/api/product_images_api.dart';
 import '../../data/api/label_dto.dart' show barcodeError;
 import 'admin_labels_barcode.dart';
 import '../../data/gst_cache.dart';
@@ -65,6 +66,10 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
 
   // --- photo upload ---
   bool _uploading = false;
+  // the product's pictures from the server (main first, at most 2)
+  List<String> _imgs = const [];
+  String? _imgsFor;
+  bool _busy2 = false;
 
   // --- POS & tax (per saved backend pack row) ---
   String? _posLoadedFor; // backend id the form currently reflects
@@ -385,57 +390,101 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
     );
   }
 
+  Future<void> _loadImages(String id) async {
+    try {
+      final l = await ProductImagesApi.instance.admin(id);
+      if (mounted && _imgsFor == id) setState(() => _imgs = l);
+    } catch (_) {
+      // the main picture still shows from the product itself
+    }
+  }
+
+  Widget _thumb(String art, String label) => Column(children: [
+        Container(
+          width: 84,
+          height: 84,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: AppColors.bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.line),
+          ),
+          child: art.isEmpty
+              ? Center(
+                  child: Text(
+                    gt('No photo'),
+                    style: const TextStyle(fontFamily: AppTheme.uiFont, fontSize: 11, color: AppColors.ink3),
+                  ),
+                )
+              : ProductArtView(art, size: 84),
+        ),
+        const SizedBox(height: 4),
+        Text(gt(label),
+            style: const TextStyle(
+                fontFamily: AppTheme.uiFont, fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.ink3)),
+      ]);
+
   Widget _photoCard(AppState state, Product draft) {
     final id = _backendId(draft);
     final art = draft.art;
     final showUpload = state.backendMode && kIsWeb;
+    if (id != null && state.backendMode && _imgsFor != id) {
+      _imgsFor = id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_loadImages(id));
+      });
+    }
+    final second = _imgs.length > 1 ? _imgs[1] : '';
+    final hasMain = _imgs.isNotEmpty;
     return CardPanel(
-      title: 'Photo',
+      title: gt('Photos (up to 2)'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Container(
-                width: 84,
-                height: 84,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  color: AppColors.bg,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: art.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No photo',
-                          style: TextStyle(
-                            fontFamily: AppTheme.uiFont,
-                            fontSize: 11,
-                            color: AppColors.ink3,
-                          ),
-                        ),
-                      )
-                    : ProductArtView(art, size: 84),
-              ),
+              _thumb(art, 'Main photo'),
+              const SizedBox(width: 10),
+              _thumb(second, 'Second photo'),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     if (showUpload)
-                      AppButton(
-                        _uploading ? 'Uploading…' : 'Upload photo',
-                        variant: BtnVariant.secondary,
-                        icon: 'plus',
-                        loading: _uploading,
-                        // Enabled even before the product exists: on a new
-                        // item the tap saves the product first and then
-                        // attaches the photo (it used to be disabled here,
-                        // which read as "upload does not work").
-                        onTap:
-                            _uploading ? null : () => _uploadPhoto(draft),
-                      ),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        AppButton(
+                          _uploading ? gt('Uploading…') : gt(hasMain ? 'Change main photo' : 'Upload photo'),
+                          variant: BtnVariant.secondary,
+                          icon: 'plus',
+                          size: BtnSize.sm,
+                          loading: _uploading,
+                          // Enabled even before the product exists: on a new
+                          // item the tap saves the product first and then
+                          // attaches the photo.
+                          onTap: _uploading ? null : () => _uploadPhoto(draft),
+                        ),
+                        if (id != null && hasMain)
+                          AppButton(
+                            _busy2 ? gt('Uploading…') : gt(second.isEmpty ? 'Add second photo' : 'Change second photo'),
+                            variant: BtnVariant.secondary,
+                            icon: 'plus',
+                            size: BtnSize.sm,
+                            loading: _busy2,
+                            onTap: _busy2 ? null : () => _uploadSecond(draft, id),
+                          ),
+                        if (id != null && second.isNotEmpty)
+                          AppButton(gt('Remove second photo'),
+                              variant: BtnVariant.dangerSoft,
+                              size: BtnSize.sm,
+                              onTap: _busy2 ? null : () => _removePhoto(draft, id, 2)),
+                        if (id != null && hasMain)
+                          AppButton(gt('Remove main photo'),
+                              variant: BtnVariant.dangerSoft,
+                              size: BtnSize.sm,
+                              onTap: _busy2 ? null : () => _removePhoto(draft, id, 1)),
+                      ]),
                     const SizedBox(height: 8),
                     Hint(
                       !state.backendMode
@@ -444,8 +493,8 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
                           : id == null
                               ? 'New item: pick the photo and it saves the '
                                   'product first, then attaches the photo.'
-                              : 'JPG or PNG. Shown on the shop, cart and '
-                                  'receipts.',
+                              : gt('JPG or PNG, up to 2 photos. The main photo is shown on the shop, cart and receipts; '
+                                  'on the product page customers swipe to see the second one.'),
                     ),
                   ],
                 ),
@@ -455,6 +504,49 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
         ],
       ),
     );
+  }
+
+  Future<void> _uploadSecond(Product draft, String id) async {
+    if (_busy2) return;
+    final picked = await pickImageFile();
+    if (picked == null || !mounted) return;
+    setState(() => _busy2 = true);
+    try {
+      final l = await ProductImagesApi.instance.uploadSecond(id, picked.bytes, picked.name);
+      if (!mounted) return;
+      setState(() {
+        _imgs = l;
+        if (l.isNotEmpty) draft.art = l.first;
+      });
+      showToast(gt('Second photo uploaded'));
+    } on ApiException catch (e) {
+      showToast(AppState.uploadErrorMessage(e), 'error');
+    } catch (_) {
+      showToast(gt('Could not upload the image.'), 'error');
+    } finally {
+      if (mounted) setState(() => _busy2 = false);
+    }
+  }
+
+  Future<void> _removePhoto(Product draft, String id, int slot) async {
+    setState(() => _busy2 = true);
+    try {
+      final l = await ProductImagesApi.instance.remove(id, slot);
+      if (!mounted) return;
+      setState(() {
+        _imgs = l;
+        if (slot == 1) draft.art = l.isNotEmpty ? l.first : '';
+      });
+      if (slot == 1) {
+        final state = StateScope.read(context);
+        unawaited(state.refreshAdminProducts().catchError((_) {}));
+      }
+      showToast(gt('Photo removed'));
+    } on ApiException catch (e) {
+      showToast(e.message, 'error');
+    } finally {
+      if (mounted) setState(() => _busy2 = false);
+    }
   }
 
   Future<void> _uploadPhoto(Product draft) async {
@@ -508,6 +600,8 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
         return;
       }
       if (r.url != null) setState(() => draft.art = r.url!);
+      ProductImagesApi.forget();
+      _imgsFor = null; // re-read both pictures
       showToast('Photo uploaded');
     } finally {
       if (mounted) setState(() => _uploading = false);
@@ -551,32 +645,22 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
             ),
             const SizedBox(height: 12),
           ],
-          const Text(
-            'Sold by',
-            style: TextStyle(
-              fontFamily: AppTheme.uiFont,
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
+          // On = sold loose like Loose Sugar: the counter asks for the weight (grams) and bills price-per-kg x weight.
+          // Picking a weight unit (kg, g, litre, ml) for the pack turns it on by itself.
+          _switchRow(
+            gt('Loose item – sold by weight (counter asks for grams)'),
+            _posSoldBy == 'WEIGHT',
+            (v) => setState(() => _posSoldBy = v ? 'WEIGHT' : 'UNIT'),
           ),
-          const SizedBox(height: 7),
-          Segmented(
-            options: const [
-              SegmentOption('UNIT', 'Unit'),
-              SegmentOption('WEIGHT', 'Weight'),
-            ],
-            value: _posSoldBy == 'WEIGHT' ? 'WEIGHT' : 'UNIT',
-            onChanged: (v) => setState(() => _posSoldBy = v),
-          ),
-          const SizedBox(height: 12),
           FieldRow(
             flex: const [3, 2],
             children: [
               AppField(
-                label: _posSoldBy == 'WEIGHT' ? 'PLU (required)' : 'PLU',
+                label: _posSoldBy == 'WEIGHT' ? 'Scale item code (PLU)' : 'PLU',
                 value: _posPlu,
-                placeholder: 'Weighed item code, 1 to 6 digits',
+                placeholder: _posSoldBy == 'WEIGHT'
+                    ? 'Leave blank: given automatically'
+                    : 'Weighed item code, 1 to 6 digits',
                 numeric: true,
                 maxLength: 6,
                 error: _pluError() ?? _posPluSrv,
@@ -604,7 +688,8 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
           if (_posSoldBy == 'WEIGHT') ...[
             const SizedBox(height: 8),
             const Hint(
-                'A weighed item is counter-only. Its price is per 1000 g and its stock is kept in grams (set both in the catalog). '
+                'A loose item is sold at the counter by weight, like Loose Sugar: billing asks for the grams. Its price is per 1 kg '
+                '(use the unit kg) and its stock is kept in grams (2500 = 2.5 kg). A blank item code is given automatically. '
                 'Do not give it a 13-digit barcode that starts with the shop\'s weighed prefix.'),
           ],
           if (id != null) ...[
@@ -668,14 +753,11 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
     return null;
   }
 
-  /// PLU: 1 to 6 digits, required when the product is sold by weight.
+  /// PLU: 1 to 6 digits when typed. Blank is fine: a loose (weighed) item
+  /// gets the next free code from the server.
   String? _pluError() {
     final t = _posPlu.trim();
-    if (t.isEmpty) {
-      return _posSoldBy == 'WEIGHT'
-          ? gt('Enter the item code (PLU) of this weighed item')
-          : null;
-    }
+    if (t.isEmpty) return null;
     if (!RegExp(r'^\d{1,6}$').hasMatch(t)) {
       return gt('PLU must be 1 to 6 digits');
     }
@@ -1235,7 +1317,11 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
               selected: current == u.code,
               onTap: () {
                 Navigator.of(ctx).pop();
-                setState(() => draft.variants[i].unit = u.code);
+                setState(() {
+                  draft.variants[i].unit = u.code;
+                  // The pack the POS details belong to follows its unit: kg / g / litre / ml = loose, sold by weight.
+                  if (i == _posVariant) _posSoldBy = u.soldBy == 'WEIGHT' ? 'WEIGHT' : 'UNIT';
+                });
               },
             ),
         ],

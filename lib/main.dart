@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'data/api/api_service.dart';
 import 'data/api/session_store.dart';
+import 'data/app_version.dart';
 import 'data/cart_store.dart';
 import 'data/seed_data.dart' as seed;
 import 'data/store_profile_cache.dart';
@@ -13,6 +14,7 @@ import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'widgets/desktop_shell.dart';
 import 'widgets/toast.dart';
+import 'widgets/version_widgets.dart';
 
 Future<void> main() async {
   // Flutter web uses the hash URL strategy by default (`#/home`), which
@@ -75,6 +77,8 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
       _bootstrapped = true;
       // Revalidate the cached store profile in the background (conditional GET).
       _state.refreshStoreProfile();
+      // Notice when the server was updated while this page stays open.
+      VersionWatch.instance.start(isAdmin: () => _state.adminPagesAllowed);
       if (_state.backendMode) {
         _state.bootstrapFromSession();
       } else {
@@ -184,7 +188,10 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
               return DefaultTextStyle(
                 style: base,
                 child: Stack(
-                  children: [app, const ToastLayer()],
+                  children: [
+                    Column(children: [const VersionBar(), Expanded(child: app)]),
+                    const ToastLayer(),
+                  ],
                 ),
               );
             },

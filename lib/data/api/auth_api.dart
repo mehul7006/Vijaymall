@@ -143,52 +143,88 @@ class AuthApi {
   }
 
   /// `POST /me/addresses` → created address.
+  ///
+  /// The address goes in parts: [houseNo], [society], [area], [landmark],
+  /// [postOffice], [city] and [pincode]. The server fills `line1` (house
+  /// number + society) for older app versions. An older address without parts
+  /// is sent as [line1] only.
   Future<AddressDto> addAddress({
     required String label,
-    required String line1,
+    String line1 = '',
     required String area,
     required String pincode,
+    String houseNo = '',
+    String society = '',
+    String landmark = '',
+    String postOffice = '',
+    String city = '',
     String phone = '',
     bool isDefault = false,
   }) async {
     final raw = await _client.post(
       '/me/addresses',
-      body: {
-        'label': label,
-        'line1': line1,
-        'area': area,
-        'pincode': pincode,
-        // PUT replaces the whole address: an omitted phone is cleared.
-        if (phone.trim().isNotEmpty) 'phone': phone.trim(),
-        'isDefault': isDefault,
-      },
+      body: _addressBody(label, line1, area, pincode, houseNo, society,
+          landmark, postOffice, city, phone, isDefault),
     );
     return AddressDto.fromJson(Map<String, dynamic>.from(raw as Map));
   }
 
-  /// `PUT /me/addresses/{id}` → updated address.
+  /// `PUT /me/addresses/{id}` → updated address. The PUT replaces the whole
+  /// address: a part left blank is cleared.
   Future<AddressDto> updateAddress(
     String id, {
     required String label,
-    required String line1,
+    String line1 = '',
     required String area,
     required String pincode,
+    String houseNo = '',
+    String society = '',
+    String landmark = '',
+    String postOffice = '',
+    String city = '',
     String phone = '',
     bool isDefault = false,
   }) async {
     final raw = await _client.put(
       '/me/addresses/$id',
-      body: {
-        'label': label,
-        'line1': line1,
-        'area': area,
-        'pincode': pincode,
-        // PUT replaces the whole address: an omitted phone is cleared.
-        if (phone.trim().isNotEmpty) 'phone': phone.trim(),
-        'isDefault': isDefault,
-      },
+      body: _addressBody(label, line1, area, pincode, houseNo, society,
+          landmark, postOffice, city, phone, isDefault),
     );
     return AddressDto.fromJson(Map<String, dynamic>.from(raw as Map));
+  }
+
+  static Map<String, dynamic> _addressBody(
+    String label,
+    String line1,
+    String area,
+    String pincode,
+    String houseNo,
+    String society,
+    String landmark,
+    String postOffice,
+    String city,
+    String phone,
+    bool isDefault,
+  ) {
+    String? opt(String v) => v.trim().isEmpty ? null : v.trim();
+    final inParts = houseNo.trim().isNotEmpty;
+    return {
+      'label': label,
+      // an address in parts lets the server build line1 from them
+      if (!inParts) 'line1': line1.trim(),
+      'area': area.trim(),
+      'pincode': pincode.trim(),
+      if (inParts) ...{
+        'houseNo': houseNo.trim(),
+        'society': opt(society),
+        'landmark': opt(landmark),
+        'postOffice': opt(postOffice),
+        'city': opt(city),
+      },
+      // PUT replaces the whole address: an omitted phone is cleared.
+      if (phone.trim().isNotEmpty) 'phone': phone.trim(),
+      'isDefault': isDefault,
+    };
   }
 
   /// `DELETE /me/addresses/{id}` → 204.

@@ -15,7 +15,7 @@ import '../../data/validators.dart';
 import '../../data/ist.dart';
 import '../../data/local_store.dart';
 import '../../data/pos_offline.dart';
-import '../../data/print_text.dart';
+import '../../data/printing.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../widgets/payer_detail.dart';
 import '../../nav/nav.dart';
@@ -1313,7 +1313,8 @@ class _PosBodyState extends State<_PosBody> {
     final w = posReceiptWidth();
     final (r, _) = await posTry((api) => api.getReceipt(id, width: w));
     if (!mounted || r == null) return;
-    if (!printTextInPage(r.text, width: w, title: sale.invoiceNo ?? 'Receipt')) {
+    if (!await printReceipt(r.text,
+        width: w, title: sale.invoiceNo ?? 'Receipt', auto: true)) {
       showToast(gt('Could not print by itself. Use the Receipt button to print.'), 'error');
     }
   }

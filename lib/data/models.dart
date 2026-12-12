@@ -364,6 +364,15 @@ class Address {
   /// Backend `isDefault` - the saved address new orders pre-select.
   bool isDefault;
 
+  /// Address parts (`houseNo`, `society`, `landmark`, `postOffice`, `city`
+  /// on the wire). Blank on addresses saved before addresses had parts:
+  /// those only have [detail].
+  String houseNo;
+  String society;
+  String landmark;
+  String postOffice;
+  String city;
+
   Address({
     required this.id,
     required this.label,
@@ -372,16 +381,54 @@ class Address {
     this.area = '',
     this.pincode = '',
     this.isDefault = false,
+    this.houseNo = '',
+    this.society = '',
+    this.landmark = '',
+    this.postOffice = '',
+    this.city = '',
   });
 
-  /// The full delivery line the UI shows: street, area, pincode.
-  String get full => [detail, area, pincode]
-      .map((s) => s.trim())
-      .where((s) => s.isNotEmpty)
-      .join(', ');
+  /// The full delivery line the UI shows: house number, society, landmark,
+  /// area, post office, city and pincode (older addresses: street, area,
+  /// pincode).
+  String get full => addressLine(
+        houseNo: houseNo,
+        society: society,
+        line1: detail,
+        landmark: landmark,
+        area: area,
+        postOffice: postOffice,
+        city: city,
+        pincode: pincode,
+      );
 
   /// True when the row carries everything the backend requires to deliver.
   bool get isComplete => area.trim().isNotEmpty && pincode.trim().isNotEmpty;
+}
+
+/// Joins an address's parts into one line, skipping blank ones. An address
+/// without a house number is an older one: its [line1] is the street line.
+String addressLine({
+  String? houseNo,
+  String? society,
+  String? line1,
+  String? landmark,
+  String? area,
+  String? postOffice,
+  String? city,
+  String? pincode,
+}) {
+  final inParts = (houseNo ?? '').trim().isNotEmpty;
+  final lm = (landmark ?? '').trim();
+  final po = (postOffice ?? '').trim();
+  return [
+    if (inParts) ...[houseNo, society] else line1,
+    if (lm.isNotEmpty) 'Near $lm',
+    area,
+    if (po.isNotEmpty) 'PO $po',
+    city,
+    pincode,
+  ].map((s) => (s ?? '').trim()).where((s) => s.isNotEmpty).join(', ');
 }
 
 class CartItem {

@@ -5,7 +5,9 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../../data/api/api_exception.dart';
 import '../../data/api/label_dto.dart';
+import '../../data/desktop_bridge.dart';
 import '../../data/label_store.dart';
+import '../../data/printing.dart';
 import '../../data/purchase_file_view.dart';
 import '../../data/validators.dart';
 import '../../nav/nav.dart';
@@ -721,12 +723,34 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         ),
       );
 
+  /// Inside the Windows program: sends the commands to the label printer.
+  Future<void> _sendToPrinter(LabelPrintResult r) async {
+    if (PrinterChoice.label.isEmpty) {
+      showToast(gt('Choose the label printer'), 'error');
+      go('/admin/printers');
+      return;
+    }
+    try {
+      await printLabelCommands(r.bytes);
+      showToast(gt('Sent to the printer'));
+    } catch (e) {
+      showToast('${gt('Could not print')}: $e', 'error');
+    }
+  }
+
+  Widget _printerButton(LabelPrintResult r) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: AppButton('Print on the label printer',
+            block: true, onTap: () => _sendToPrinter(r)),
+      );
+
   List<Widget> _textResult(LabelPrintResult r) {
     // TSPL is ISO-8859-1 (may hold bitmap bytes); ZPL is ASCII.
     final text = latin1.decode(r.bytes, allowInvalid: true);
     return [
       const Hint('Printer commands. If the roll gap differs, change the GAP line before sending. Raw bitmap bytes (Gujarati) survive only in the saved file.'),
       const SizedBox(height: 8),
+      if (desktopAvailable) _printerButton(r),
       _mono(text),
       const SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 8, children: [
@@ -756,6 +780,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
       const SizedBox(height: 6),
       _mono(hex),
       const SizedBox(height: 10),
+      if (desktopAvailable) _printerButton(r),
       Wrap(spacing: 8, runSpacing: 8, children: [
         AppButton('Save file',
             size: BtnSize.sm,

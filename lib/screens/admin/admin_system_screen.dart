@@ -6,6 +6,7 @@ import '../../data/api/api_exception.dart';
 import '../../data/validators.dart';
 import '../../data/api/api_service.dart';
 import '../../data/api/dto_ops.dart';
+import '../../data/api/system_api.dart' show MasterLock;
 import '../../data/store_profile_cache.dart';
 import '../../data/web_file_picker.dart';
 import '../../widgets/app_icon.dart' show LogoMark;
@@ -674,10 +675,13 @@ class _ConfigTabState extends State<_ConfigTab> {
   void initState() {
     super.initState();
     _load();
+    // unlocked, or the 15 minutes are over: show or hide the settings
+    MasterLock.instance.addListener(_load);
   }
 
   @override
   void dispose() {
+    MasterLock.instance.removeListener(_load);
     for (final c in _ctrls.values) {
       c.dispose();
     }
@@ -1084,6 +1088,14 @@ class _ConfigTabState extends State<_ConfigTab> {
                 children: [
                   const Divider(height: 1, color: AppColors.line),
                   for (final it in g.items) _item(it),
+                  if (g.group == 'WHATSAPP_NOTIFY' || g.group == 'WHATSAPP')
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: AppButton('WhatsApp messages and Test',
+                          size: BtnSize.sm,
+                          variant: BtnVariant.secondary,
+                          onTap: () => go('/admin/whatsapp')),
+                    ),
                   if (g.group == 'PAYTM')
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
@@ -1166,6 +1178,12 @@ class _ConfigTabState extends State<_ConfigTab> {
                   ),
               ],
             ),
+          ),
+        if (v.locked)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Hint(gt(
+                'Some settings are hidden. Tap the version number 7 times and type the master password to see them.')),
           ),
         for (final g in v.groups) ...[
           const SizedBox(height: 12),

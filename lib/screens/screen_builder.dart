@@ -11,6 +11,9 @@ import '../screens/admin/admin_stock_lots_screen.dart';
 import '../screens/admin/admin_labels_screen.dart';
 import '../screens/admin/admin_expenses_screen.dart';
 import '../screens/admin/admin_whatsapp_bills_screen.dart';
+import '../screens/admin/admin_whatsapp_screen.dart';
+import '../screens/admin/admin_printers_screen.dart';
+import '../screens/admin/admin_updates_screen.dart';
 import '../screens/admin/admin_gst_master_screen.dart';
 import '../screens/admin/admin_coupons_screen.dart';
 import '../screens/admin/admin_credit_screen.dart';
@@ -30,6 +33,8 @@ import '../screens/admin/admin_product_edit_screen.dart';
 import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_shop_settings_screen.dart';
 import '../screens/admin/admin_staff_screen.dart';
+import '../screens/admin/admin_salary_screen.dart';
+import '../screens/admin/admin_sales_register_screen.dart';
 import '../screens/admin/admin_customers_screen.dart';
 import '../screens/admin/admin_stock_ops_screen.dart';
 import '../screens/admin/admin_stock_report_screen.dart';
@@ -192,6 +197,8 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return const AdminCoinRulesScreen();
     case 'reports':
       return const AdminReportsScreen();
+    case 'sales-register':
+      return AdminSalesRegisterScreen(query: query);
     case 'stock-report':
       return const AdminStockReportScreen();
     case 'counter':
@@ -229,7 +236,21 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
     case 'gst-master':
       return const AdminGstMasterScreen();
     case 'expenses':
-      return const AdminExpensesScreen();
+      return AdminExpensesScreen(payStaffId: query['payStaff']);
+    case 'salary':
+      if (segs.length > 2 && segs[2] == 'register') {
+        return AdminSalaryRegisterScreen(month: query['month']);
+      }
+      if (segs.length > 2 && segs[2].isNotEmpty) {
+        return AdminSalaryStaffScreen(staffId: segs[2]);
+      }
+      return const AdminSalaryScreen();
+    case 'whatsapp':
+      return const AdminWhatsAppScreen();
+    case 'printers':
+      return const AdminPrintersScreen();
+    case 'updates':
+      return const AdminUpdatesScreen();
     case 'whatsapp-bills':
       return const AdminWhatsAppBillsScreen();
     case 'credit':
@@ -260,8 +281,8 @@ class _AdminGuard extends StatelessWidget {
   final String page;
 
   // Pages a CASHIER may open: the order desk (/admin/orders/**) and the
-  // till (/pos/**); every other /admin/** is ADMIN-only on the server.
-  static const _ordersPages = {'orders', 'order', 'pos', 'shift', 'flash-sales', 'profile', 'labels'};
+  // till (/pos/**), and the printers of their own PC; every other /admin/** is ADMIN-only on the server.
+  static const _ordersPages = {'orders', 'order', 'pos', 'shift', 'flash-sales', 'profile', 'labels', 'printers'};
 
   @override
   Widget build(BuildContext context) {

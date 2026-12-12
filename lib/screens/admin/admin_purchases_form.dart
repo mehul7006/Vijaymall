@@ -7,9 +7,11 @@ import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart';
 import '../../data/api/dto.dart';
 import '../../data/api/purchase_dto.dart';
+import '../../data/gst_cache.dart';
 import '../../data/purchase_store.dart';
 import '../../data/validators.dart';
 import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
@@ -373,12 +375,56 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
     _findDebounce = Timer(const Duration(milliseconds: 350), _search);
   }
 
+  /// A barcode being looked up right now (the scanner's Enter and the typing
+  /// pause can both ask for the same code).
+  String? _scanning;
+
+  /// Looks like a scanned barcode / PLU: no spaces, 4 to 20 characters, digits
+  /// only or at least 6 digits in it.
+  static bool _looksLikeCode(String q) =>
+      RegExp(r'^[0-9A-Za-z\-]{4,20}$').hasMatch(q) &&
+      (RegExp(r'^\d+$').hasMatch(q) || RegExp(r'\d').allMatches(q).length >= 6);
+
+  /// A scanned or typed barcode: find the product and put it straight on the
+  /// bill. True when the code was a product (added, or already on the bill).
+  Future<bool> _scan(String code) async {
+    if (_scanning == code) return true;
+    _scanning = code;
+    try {
+      final hit = await Api.instance.pos.getBarcode(code);
+      final id = hit.productId;
+      if (id == null || id.isEmpty || !mounted) return false;
+      final already = _lines.indexWhere((l) => l.productId == id);
+      if (already >= 0) {
+        setState(() {
+          _prodHits = const [];
+          _searchedQ = null;
+          _find.clear();
+        });
+        showToast('${_lines[already].name}: ${gt('This product is already in the list.')}', 'info');
+        return true;
+      }
+      final p = await Api.instance.admin.getProduct(id);
+      if (!mounted) return true;
+      await _addLine(p);
+      showToast('${gt('Added by barcode')}: ${p.nameEn ?? ''}');
+      return true;
+    } catch (_) {
+      return false; // not a known barcode: search by name instead
+    } finally {
+      _scanning = null;
+    }
+  }
+
   Future<void> _search() async {
+    _findDebounce?.cancel();
     final q = _find.text.trim();
     if (q.isEmpty) {
       setState(() => _prodHits = const []);
       return;
     }
+    if (_looksLikeCode(q) && await _scan(q)) return;
+    if (!mounted || _find.text.trim() != q) return;
     try {
       final page = await Api.instance.admin.listProducts(q: q, size: 20);
       if (mounted) {
@@ -434,6 +480,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
   Future<void> _newItem() async {
     final r = await showNewItemSheet(context, presetName: _find.text.trim());
     if (r == null || !mounted) return;
+    _refreshInventory(); // the new item shows in Inventory straight away
     final p = r.product;
     final id = p.id;
     if (id == null) return;
@@ -452,6 +499,15 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       _find.clear();
     });
     showToast(pgt('Item added to inventory and to this bill'));
+  }
+
+  /// Re-reads the product list Inventory shows (and its GST rates), so an
+  /// item created or received here is there without reloading the page.
+  void _refreshInventory() {
+    final st = StateScope.read(context);
+    if (!st.backendMode) return;
+    unawaited(st.refreshAdminProducts().catchError((_) {}));
+    unawaited(GstCache.load(force: true));
   }
 
   // ---- estimate ------------------------------------------------------------
@@ -790,9 +846,10 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       final p = await _store.api.create(body, _key);
       if (!mounted) return;
       if (p.warnings.isNotEmpty) _store.postWarnings[p.id] = p.warnings;
-      showToast('${gt('Purchase recorded')} Â· ${pRs(p.totalCostPaise)}');
+      showToast('${gt('Purchase recorded')} · ${pRs(p.totalCostPaise)}');
       _key = newIdempotencyKey();
       _store.loadPayables();
+      _refreshInventory(); // received stock shows in Inventory straight away
       Nav.instance.replace('/admin/purchases?id=${p.id}');
     } on ApiException catch (ex) {
       if (!mounted) return;
@@ -926,7 +983,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
                             if (s.totalDuePaise + s.creditPaise > 0)
                               '${gt('You owe')} ${pRs(s.totalDuePaise + s.creditPaise)}',
                             if (s.creditPaise > 0) '${gt('Credit')} ${pRs(s.creditPaise)}',
-                          ].join(' Â· '),
+                          ].join(' · '),
                           style: pSub),
                     ]),
                   ),
@@ -942,7 +999,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
                 if (_sup!.totalDuePaise + _sup!.creditPaise > 0)
                   '${gt('You owe')} ${pRs(_sup!.totalDuePaise + _sup!.creditPaise)}',
                 if (_sup!.creditPaise > 0) '${gt('Credit')} ${pRs(_sup!.creditPaise)}',
-              ].join(' Â· '),
+              ].join(' · '),
               style: pSub),
         ] else if (_supName.text.trim().isNotEmpty) ...[
           const PHint('No supplier picked: this name is found or added as a new supplier.'),
@@ -1046,9 +1103,9 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       title: gt('Products received'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         AppField(
-          label: 'Find product',
+          label: 'Find product or scan barcode',
           controller: _find,
-          placeholder: 'Type a name, press Enter',
+          placeholder: 'Type a name or scan a barcode',
           onChanged: _findChanged,
           onEditingComplete: _search,
           textInputAction: TextInputAction.search,
@@ -1058,8 +1115,8 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final p in _prodHits.take(20))
               AppChip(
-                '${p.nameEn ?? 'Item'}${(p.packSize ?? '').isEmpty ? '' : ' Â· ${normalizePack(p.packSize!)}'}'
-                ' Â· ${p.qtyOnHand} ${gt('in stock')}',
+                '${p.nameEn ?? 'Item'}${(p.packSize ?? '').isEmpty ? '' : ' · ${normalizePack(p.packSize!)}'}'
+                ' · ${p.qtyOnHand} ${gt('in stock')}',
                 small: true,
                 selected: false,
                 onTap: () => _addLine(p),
@@ -1102,6 +1159,8 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
     final pack = normalizePack(l.packSize);
     final lk = l.lookup;
     return Container(
+      // each line keeps its own fields when lines are added or removed
+      key: ObjectKey(l),
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -1112,7 +1171,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(
-              child: Text('${l.name}${pack.isEmpty || weighed ? '' : ' Â· $pack'}',
+              child: Text('${l.name}${pack.isEmpty || weighed ? '' : ' · $pack'}',
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: pHead)),
           IconBtn('trash', size: 34, iconSize: 14, onTap: () {
             setState(() {
@@ -1129,8 +1188,8 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
                 child: Text(
                     '${gt('Last cost')} ${pRs(lk.lastPurchaseCostPaise!)}'
                     '${lk.lastLandedUnitCostPaise == null ? '' : ' (${gt('landed')} ${pRsD(lk.lastLandedUnitCostPaise!, decimals: 4)})'}'
-                    '${lk.lastSupplierName == null ? '' : ' Â· ${lk.lastSupplierName}'}'
-                    '${lk.lastInvoiceDate == null ? '' : ' Â· ${pDate(lk.lastInvoiceDate)}'}',
+                    '${lk.lastSupplierName == null ? '' : ' · ${lk.lastSupplierName}'}'
+                    '${lk.lastInvoiceDate == null ? '' : ' · ${pDate(lk.lastInvoiceDate)}'}',
                     style: pSub),
               ),
               AppLink('Price history', size: 12,
@@ -1221,7 +1280,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-                '${gt('Landed cost about')} ${pRsD(x.landedUnit * (weighed ? l.factor : 1))} ${weighed ? '${gt('per')} ${l.wu}' : gt('per unit')} (${gt('estimate')}) Â· '
+                '${gt('Landed cost about')} ${pRsD(x.landedUnit * (weighed ? l.factor : 1))} ${weighed ? '${gt('per')} ${l.wu}' : gt('per unit')} (${gt('estimate')}) · '
                 '${gt('line total about')} ${pRs(x.total)}',
                 style: pSub.copyWith(color: AppColors.ink2)),
           ),
@@ -1327,7 +1386,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: Text(
-              '${gt('Now in the shop')}: MRP ${pRs(l.lookup!.mrpPaise)} Â· ${gt('Price')} ${pRs(l.lookup!.pricePaise)}',
+              '${gt('Now in the shop')}: MRP ${pRs(l.lookup!.mrpPaise)} · ${gt('Price')} ${pRs(l.lookup!.pricePaise)}',
               style: pSub),
         ),
       if (l.mrp.text.trim().isNotEmpty || l.price.text.trim().isNotEmpty) ...[

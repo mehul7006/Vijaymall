@@ -1,4 +1,5 @@
 import 'gu_bank.dart';
+import 'gu_sales_register.dart';
 import 'gu_auditfix.dart';
 import 'gu_tillfix.dart';
 import 'gu_bankfix.dart';
@@ -21,6 +22,8 @@ import 'gu_posfix.dart';
 import 'gu_push.dart';
 import 'gu_shell.dart';
 import 'gu_store.dart';
+import 'gu_payroll.dart';
+import 'gu_system.dart';
 
 /// Central English -> Gujarati lookup for shared widgets (buttons, toasts,
 /// sheet titles, field labels, pills, empty states). Screens that already use
@@ -40,6 +43,8 @@ String gt(String en) {
   if (hit != null) return hit;
   final fl = guFlash[en];
   if (fl != null) return fl;
+  final pr = guPayroll[en] ?? guSalesRegister[en] ?? guSystem[en];
+  if (pr != null) return pr;
   final gb = guBank[en] ?? kGuAuditFix[en] ?? guTillfix[en] ?? guBankfix[en] ?? guGst[en] ?? guGst2[en] ?? guCore10[en] ?? guCore20[en] ?? guCore40[en] ?? guP1[en] ?? guLots[en] ?? guLabels[en] ?? guCounter[en] ?? guPurchases[en] ?? guCore[en];
   if (gb != null) return gb;
   final pu = guPush[en];
@@ -194,6 +199,21 @@ const Map<String, String> _gu = {
   'Full address': 'પૂરું સરનામું',
   'Area': 'વિસ્તાર',
   'Pincode': 'પિનકોડ',
+  'House / Flat no.': 'ઘર / ફ્લેટ નંબર',
+  'Society / Building': 'સોસાયટી / બિલ્ડિંગ',
+  'Society, building or street': 'સોસાયટી, બિલ્ડિંગ અથવા શેરી',
+  'Landmark (optional)': 'લેન્ડમાર્ક (વૈકલ્પિક)',
+  'Near temple, school…': 'મંદિર, શાળા પાસે…',
+  'Post office (optional)': 'પોસ્ટ ઓફિસ (વૈકલ્પિક)',
+  'Post office': 'પોસ્ટ ઓફિસ',
+  'City': 'શહેર',
+  'City / village': 'શહેર / ગામ',
+  'Locality': 'લોકલિટી',
+  'House / flat number is required': 'ઘર / ફ્લેટ નંબર જરૂરી છે',
+  'Area is required': 'વિસ્તાર જરૂરી છે',
+  'City is required': 'શહેર જરૂરી છે',
+  'Add the house / flat number': 'ઘર / ફ્લેટ નંબર ઉમેરો',
+  'Add the city': 'શહેર ઉમેરો',
   'Address': 'સરનામું',
   'Email (sign-in)': 'ઇમેઇલ (સાઇન ઇન)',
 

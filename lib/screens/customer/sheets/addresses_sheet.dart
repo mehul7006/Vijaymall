@@ -41,21 +41,37 @@ class _AddressesBody extends StatefulWidget {
 class _AddressesBodyState extends State<_AddressesBody> {
   final _label = TextEditingController();
   final _phone = TextEditingController();
-  final _detail = TextEditingController();
+  final _houseNo = TextEditingController();
+  final _society = TextEditingController();
   final _area = TextEditingController();
+  final _landmark = TextEditingController();
+  final _postOffice = TextEditingController();
+  final _city = TextEditingController();
   final _pincode = TextEditingController();
-  String _detailErr = '';
-  String _phoneErr = '';
-  String _areaErr = '';
-  String _pinErr = '';
+
+  /// Error under each field, keyed by the backend's field name.
+  final Map<String, String> _err = {};
+
+  String? _e(String f) => (_err[f] ?? '').isEmpty ? null : _err[f];
+  void _clear(String f) {
+    if (_err.containsKey(f)) setState(() => _err.remove(f));
+  }
 
   @override
   void dispose() {
-    _label.dispose();
-    _phone.dispose();
-    _detail.dispose();
-    _area.dispose();
-    _pincode.dispose();
+    for (final c in [
+      _label,
+      _phone,
+      _houseNo,
+      _society,
+      _area,
+      _landmark,
+      _postOffice,
+      _city,
+      _pincode,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -65,47 +81,58 @@ class _AddressesBodyState extends State<_AddressesBody> {
     // Prototype stores the phone as `first5 last5`.
     final phone = d.length == 10 ? '${d.substring(0, 5)} ${d.substring(5)}' : _phone.text;
 
-    // Validate every field up front so all problems show at once — the
-    // backend requires `line1`, `area` and a 6-digit `pincode`, and a rejected
-    // save would otherwise only surface as a toast after the fact.
-    final detail = _detail.text.trim();
-    final area = _area.text.trim();
-    final pincode = _pincode.text.trim();
-    final detailErr = detail.isEmpty
-        ? 'Add the full delivery address'
-        : (detail.length > 200 ? 'Address must be 200 characters or fewer' : '');
-    final areaErr = area.isEmpty
-        ? 'Add the area / locality'
-        : (area.length > 80 ? 'Area must be 80 characters or fewer' : '');
-    final pinErr = Validators.pincode(pincode, required: true) ?? '';
-    final phoneErr = Validators.mobile(d) ?? '';
-    if (detailErr.isNotEmpty ||
-        areaErr.isNotEmpty ||
-        pinErr.isNotEmpty ||
-        phoneErr.isNotEmpty) {
-      setState(() {
-        _detailErr = detailErr;
-        _areaErr = areaErr;
-        _pinErr = pinErr;
-        _phoneErr = phoneErr;
-      });
+    // Validate every field up front so all problems show at once; the limits
+    // match the backend's `AddressInput`.
+    final errs = <String, String>{
+      'houseNo': Validators.text(_houseNo.text,
+              label: 'House / flat number', required: true, max: 60) ??
+          '',
+      'society': Validators.text(_society.text,
+              label: 'Society / building', max: 120) ??
+          '',
+      'area': Validators.text(_area.text,
+              label: 'Area', required: true, max: 80) ??
+          '',
+      'landmark': Validators.text(_landmark.text, label: 'Landmark', max: 120) ??
+          '',
+      'postOffice':
+          Validators.text(_postOffice.text, label: 'Post office', max: 80) ?? '',
+      'city': Validators.text(_city.text,
+              label: 'City', required: true, max: 80) ??
+          '',
+      'pincode': Validators.pincode(_pincode.text, required: true) ?? '',
+      'phone': Validators.mobile(d) ?? '',
+    }..removeWhere((_, v) => v.isEmpty);
+    if (errs.isNotEmpty) {
+      setState(() => _err
+        ..clear()
+        ..addAll(errs.map((k, v) => MapEntry(k, gt(v)))));
       return;
     }
 
-    final err = st.addAddress(_label.text, detail, phone,
-        area: area, pincode: pincode);
+    final err = st.addAddress(
+      _label.text,
+      phone,
+      houseNo: _houseNo.text,
+      society: _society.text,
+      area: _area.text,
+      landmark: _landmark.text,
+      postOffice: _postOffice.text,
+      city: _city.text,
+      pincode: _pincode.text,
+    );
     if (err != null) {
       // Safety net — the checks above mirror `addAddress`'s own rules.
-      setState(() {
-        _phoneErr = err.contains('phone') ? err : '';
-        _areaErr = err.contains('area') ? err : '';
-        _pinErr = err.contains('pincode') ? err : '';
-        _detailErr = err.contains('phone') ||
-                err.contains('area') ||
-                err.contains('pincode')
-            ? ''
-            : err;
-      });
+      final f = err.contains('phone')
+          ? 'phone'
+          : err.contains('area')
+              ? 'area'
+              : err.contains('city')
+                  ? 'city'
+                  : err.contains('pincode')
+                      ? 'pincode'
+                      : 'houseNo';
+      setState(() => _err[f] = gt(err));
       return;
     }
     // Backend mode: wait for the server and highlight any rejected field.
@@ -118,11 +145,22 @@ class _AddressesBodyState extends State<_AddressesBody> {
         final f = ApiException.takeFields();
         st.dropLocalAddress(newId);
         setState(() {
-          _detailErr = ApiException.fieldError(f, ['line1', 'detail', 'address']) ?? '';
-          _areaErr = ApiException.fieldError(f, ['area']) ?? '';
-          _pinErr = ApiException.fieldError(f, ['pincode']) ?? '';
-          _phoneErr = ApiException.fieldError(f, ['phone', 'mobile']) ?? '';
-          if (f.isEmpty) _detailErr = e.message;
+          _err.clear();
+          for (final k in [
+            'houseNo',
+            'society',
+            'area',
+            'landmark',
+            'postOffice',
+            'city',
+            'pincode',
+          ]) {
+            final m = ApiException.fieldError(f, [k]);
+            if (m != null) _err[k] = m;
+          }
+          final m = ApiException.fieldError(f, ['phone', 'mobile']);
+          if (m != null) _err['phone'] = m;
+          if (_err.isEmpty) _err['houseNo'] = e.message;
         });
         return;
       }
@@ -219,41 +257,83 @@ class _AddressesBodyState extends State<_AddressesBody> {
                 numeric: true,
                 maxLength: 12,
                 placeholder: '98765 43210',
-                error: _phoneErr.isEmpty ? null : _phoneErr,
-                onChanged: (_) => setState(() => _phoneErr = ''),
+                error: _e('phone'),
+                onChanged: (_) => _clear('phone'),
               ),
           ],
-        ),
-        const SizedBox(height: 10),
-        AppField(
-          label: gt('Full address'),
-          controller: _detail,
-          placeholder: gt('Flat, street, landmark'),
-          maxLength: 90,
-          error: _detailErr.isEmpty ? null : _detailErr,
-          onChanged: (_) => setState(() => _detailErr = ''),
         ),
         const SizedBox(height: 10),
         FieldRow(
           children: [
-              AppField(
-                label: gt('Area'),
-                controller: _area,
-                placeholder: gt('Locality'),
-                maxLength: 40,
-                error: _areaErr.isEmpty ? null : _areaErr,
-                onChanged: (_) => setState(() => _areaErr = ''),
-              ),
-              AppField(
-                label: gt('Pincode'),
-                controller: _pincode,
-                numeric: true,
-                maxLength: 6,
-                placeholder: '380015',
-                error: _pinErr.isEmpty ? null : _pinErr,
-                onChanged: (_) => setState(() => _pinErr = ''),
-              ),
+            AppField(
+              label: gt('House / Flat no.'),
+              controller: _houseNo,
+              placeholder: 'B-402',
+              maxLength: 60,
+              error: _e('houseNo'),
+              onChanged: (_) => _clear('houseNo'),
+            ),
+            AppField(
+              label: gt('Society / Building'),
+              controller: _society,
+              placeholder: gt('Society, building or street'),
+              maxLength: 120,
+              error: _e('society'),
+              onChanged: (_) => _clear('society'),
+            ),
           ],
+        ),
+        const SizedBox(height: 10),
+        FieldRow(
+          children: [
+            AppField(
+              label: gt('Area'),
+              controller: _area,
+              placeholder: gt('Locality'),
+              maxLength: 80,
+              error: _e('area'),
+              onChanged: (_) => _clear('area'),
+            ),
+            AppField(
+              label: gt('Landmark (optional)'),
+              controller: _landmark,
+              placeholder: gt('Near temple, school…'),
+              maxLength: 120,
+              error: _e('landmark'),
+              onChanged: (_) => _clear('landmark'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        FieldRow(
+          children: [
+            AppField(
+              label: gt('Post office (optional)'),
+              controller: _postOffice,
+              placeholder: gt('Post office'),
+              maxLength: 80,
+              error: _e('postOffice'),
+              onChanged: (_) => _clear('postOffice'),
+            ),
+            AppField(
+              label: gt('City'),
+              controller: _city,
+              placeholder: gt('City / village'),
+              maxLength: 80,
+              error: _e('city'),
+              onChanged: (_) => _clear('city'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        AppField(
+          label: gt('Pincode'),
+          controller: _pincode,
+          numeric: true,
+          maxLength: 6,
+          placeholder: '390007',
+          error: _e('pincode'),
+          onChanged: (_) => _clear('pincode'),
         ),
         const SizedBox(height: 14),
         AppButton(

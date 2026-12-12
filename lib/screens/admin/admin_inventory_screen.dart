@@ -56,8 +56,15 @@ class _InventoryBodyState extends State<_InventoryBody> {
   void initState() {
     super.initState();
     // GST slab per pack for the list (one read of the till catalogue).
-    GstCache.load().then((changed) {
+    // Always fresh on open: items made elsewhere (a new item on a purchase
+    // bill, stock received, a counter sale) show without a page reload.
+    GstCache.load(force: true).then((changed) {
       if (changed && mounted) setState(() {});
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final st = StateScope.read(context);
+      if (st.backendMode) st.refreshAdminProducts().catchError((_) {});
     });
   }
 
@@ -79,13 +86,13 @@ class _InventoryBodyState extends State<_InventoryBody> {
   bool _stockMatch(AppState st, Product p) {
     switch (_stock) {
       case 'active':
-        return p.available;
+        return _on(p);
       case 'low':
         return st.isLowStock(p);
       case 'out':
-        return p.available && p.stock <= 0;
+        return _on(p) && p.stock <= 0;
       case 'inactive':
-        return !p.available;
+        return !_on(p);
     }
     return true;
   }
@@ -93,7 +100,7 @@ class _InventoryBodyState extends State<_InventoryBody> {
   /// Attention first: out of stock, then low stock, then healthy, inactive
   /// last; by name inside each group.
   int _rank(AppState st, Product p) {
-    if (!p.available) return 3;
+    if (!_on(p)) return 3;
     if (p.stock <= 0) return 0;
     return st.isLowStock(p) ? 1 : 2;
   }
@@ -121,9 +128,9 @@ class _InventoryBodyState extends State<_InventoryBody> {
         return r != 0 ? r : a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
     final all = state.products;
-    final nActive = all.where((p) => p.available).length;
+    final nActive = all.where(_on).length;
     final nLow = all.where(state.isLowStock).length;
-    final nOut = all.where((p) => p.available && p.stock <= 0).length;
+    final nOut = all.where((p) => _on(p) && p.stock <= 0).length;
     final nInactive = all.length - nActive;
     final filtersOn = _stock != 'all' || _cat != 'all' || q.isNotEmpty;
     final safeBottom = MediaQuery.of(context).padding.bottom;
@@ -264,6 +271,12 @@ class _InventoryBodyState extends State<_InventoryBody> {
   }
 }
 
+/// Switched on for sale (any pack active). A product with no stock is still
+/// active: it shows under "Out of stock", not "Inactive" (a new item made on a
+/// purchase bill starts at 0 until the bill is saved).
+bool _on(Product p) =>
+    p.variants.isEmpty ? p.available : p.variants.any((v) => v.active);
+
 String _catName(AppState state, String id) {
   for (final c in state.categories) {
     if (c.id == id) return c.name;
@@ -365,7 +378,7 @@ class _ProductRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            if (!p.available && !out)
+            if (!_on(p))
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: Pill.out('Inactive'),
@@ -502,10 +515,10 @@ class _InventoryList extends StatelessWidget {
             flex: 3,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: out
-                  ? Pill.out('Out of stock')
-                  : !p.available
-                      ? Pill.out('Inactive')
+              child: !_on(p)
+                  ? Pill.out('Inactive')
+                  : out
+                      ? Pill.out('Out of stock')
                       : low
                           ? Pill.low('Low stock')
                           : Pill.active('In stock'),

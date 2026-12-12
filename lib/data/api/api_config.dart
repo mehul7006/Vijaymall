@@ -8,6 +8,7 @@ class ApiConfig {
 
   /// Backend root. Override at build/run time with:
   /// `flutter run --dart-define=API_BASE=http://192.168.1.5:8080`
+  /// `--dart-define=API_BASE=origin` uses the address the web page was opened from.
   static const String fromEnv =
       String.fromEnvironment('API_BASE', defaultValue: '');
 
@@ -27,7 +28,11 @@ class ApiConfig {
   static String get baseUrl {
     final chosen = (customBase != null && customBase!.isNotEmpty)
         ? customBase!
-        : (fromEnv.isNotEmpty ? fromEnv : 'http://localhost:8080');
+        : (fromEnv == 'origin'
+            // Built with API_BASE=origin: talk to the server the page came from (the Windows installer: any PC on the shop
+            // network opens http://<main-pc>:8080 and the API is on that same address).
+            ? Uri.base.origin
+            : (fromEnv.isNotEmpty ? fromEnv : 'http://localhost:8080'));
     return _strip(chosen);
   }
 

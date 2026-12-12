@@ -332,9 +332,14 @@ class ConfigViewDto {
   final List<ConfigGroupDto> groups;
   final List<String> issues;
 
+  /// True while the sensitive settings are left out of [groups] because the
+  /// master password was not typed.
+  final bool locked;
+
   ConfigViewDto.fromJson(Map<String, dynamic> j)
       : groups = _maps(j['groups']).map(ConfigGroupDto.fromJson).toList(),
-        issues = [for (final a in (j['issues'] as List? ?? const [])) '$a'];
+        issues = [for (final a in (j['issues'] as List? ?? const [])) '$a'],
+        locked = j['locked'] == true;
 }
 
 class BootstrapItemDto {
