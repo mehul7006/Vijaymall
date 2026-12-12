@@ -645,32 +645,22 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
             ),
             const SizedBox(height: 12),
           ],
-          const Text(
-            'Sold by',
-            style: TextStyle(
-              fontFamily: AppTheme.uiFont,
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: AppColors.ink,
-            ),
+          // On = sold loose like Loose Sugar: the counter asks for the weight (grams) and bills price-per-kg x weight.
+          // Picking a weight unit (kg, g, litre, ml) for the pack turns it on by itself.
+          _switchRow(
+            gt('Loose item – sold by weight (counter asks for grams)'),
+            _posSoldBy == 'WEIGHT',
+            (v) => setState(() => _posSoldBy = v ? 'WEIGHT' : 'UNIT'),
           ),
-          const SizedBox(height: 7),
-          Segmented(
-            options: const [
-              SegmentOption('UNIT', 'Unit'),
-              SegmentOption('WEIGHT', 'Weight'),
-            ],
-            value: _posSoldBy == 'WEIGHT' ? 'WEIGHT' : 'UNIT',
-            onChanged: (v) => setState(() => _posSoldBy = v),
-          ),
-          const SizedBox(height: 12),
           FieldRow(
             flex: const [3, 2],
             children: [
               AppField(
-                label: _posSoldBy == 'WEIGHT' ? 'PLU (required)' : 'PLU',
+                label: _posSoldBy == 'WEIGHT' ? 'Scale item code (PLU)' : 'PLU',
                 value: _posPlu,
-                placeholder: 'Weighed item code, 1 to 6 digits',
+                placeholder: _posSoldBy == 'WEIGHT'
+                    ? 'Leave blank: given automatically'
+                    : 'Weighed item code, 1 to 6 digits',
                 numeric: true,
                 maxLength: 6,
                 error: _pluError() ?? _posPluSrv,
@@ -698,7 +688,8 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
           if (_posSoldBy == 'WEIGHT') ...[
             const SizedBox(height: 8),
             const Hint(
-                'A weighed item is counter-only. Its price is per 1000 g and its stock is kept in grams (set both in the catalog). '
+                'A loose item is sold at the counter by weight, like Loose Sugar: billing asks for the grams. Its price is per 1 kg '
+                '(use the unit kg) and its stock is kept in grams (2500 = 2.5 kg). A blank item code is given automatically. '
                 'Do not give it a 13-digit barcode that starts with the shop\'s weighed prefix.'),
           ],
           if (id != null) ...[
@@ -762,14 +753,11 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
     return null;
   }
 
-  /// PLU: 1 to 6 digits, required when the product is sold by weight.
+  /// PLU: 1 to 6 digits when typed. Blank is fine: a loose (weighed) item
+  /// gets the next free code from the server.
   String? _pluError() {
     final t = _posPlu.trim();
-    if (t.isEmpty) {
-      return _posSoldBy == 'WEIGHT'
-          ? gt('Enter the item code (PLU) of this weighed item')
-          : null;
-    }
+    if (t.isEmpty) return null;
     if (!RegExp(r'^\d{1,6}$').hasMatch(t)) {
       return gt('PLU must be 1 to 6 digits');
     }
@@ -1329,7 +1317,11 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
               selected: current == u.code,
               onTap: () {
                 Navigator.of(ctx).pop();
-                setState(() => draft.variants[i].unit = u.code);
+                setState(() {
+                  draft.variants[i].unit = u.code;
+                  // The pack the POS details belong to follows its unit: kg / g / litre / ml = loose, sold by weight.
+                  if (i == _posVariant) _posSoldBy = u.soldBy == 'WEIGHT' ? 'WEIGHT' : 'UNIT';
+                });
               },
             ),
         ],
