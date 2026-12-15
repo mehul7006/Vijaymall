@@ -370,13 +370,18 @@ class PosOffline extends ChangeNotifier {
   /// Resolves a scanned/typed [code] against the device copy the way
   /// `GET /pos/barcode/{code}` does: pack barcode, weighed scale label
   /// (prefix + PLU + value + EAN-13 check digit) or a typed item code (PLU).
+  /// Scanners send one barcode in different ways: UPC-A with or without a
+  /// zero in front, letters as capitals or not.
+  static String _sameCode(String c) =>
+      RegExp(r'^0\d{12}$').hasMatch(c) ? c.substring(1) : c.toLowerCase();
+
   LocalScan scanLocal(String code) {
-    final c = code.trim();
+    final c = code.trim().replaceFirst(RegExp(r'^\][A-Za-z][0-9](?=.)'), '');
     if (c.isEmpty) return const LocalScan();
-    final lower = c.toLowerCase();
+    final same = _sameCode(c);
     // 1. A registered pack barcode wins (also one that starts with the prefix).
     for (final p in products) {
-      if (p.barcodes.any((b) => b.toLowerCase() == lower)) {
+      if (p.barcodes.any((b) => _sameCode(b) == same)) {
         if (p.soldBy == 'WEIGHT') {
           return LocalScan(
               product: p,
@@ -631,6 +636,7 @@ class PosOffline extends ChangeNotifier {
             'soldBy': l.soldBy,
             'qty': l.qty,
             'unitPricePaise': l.unitPricePaise,
+            'mrpPaise': _byId[l.productId]?.mrpPaise ?? 0,
             'linePaise': l.linePaise,
             'discountPaise': l.discountPaise,
             'netPaise': l.netPaise,
@@ -887,6 +893,102 @@ class PosOffline extends ChangeNotifier {
   static String _rupees(int paise) {
     final a = paise.abs();
     return '${paise < 0 ? '-' : ''}${a ~/ 100}.${(a % 100).toString().padLeft(2, '0')}';
+  }
+
+  static const _kBillShop = 'pos.billShop';
+
+  /// Keeps the shop's part of the last bill the server made (e-mail, terms,
+  /// city), for bills printed while offline.
+  void rememberBillShop(Map<String, dynamic>? bill) {
+    if (bill == null || bill['shop'] is! Map) return;
+    final s = jsonEncode({'shop': bill['shop'], 'city': bill['city']});
+    if (s != LocalStore.get(_kBillShop)) LocalStore.set(_kBillShop, s);
+  }
+
+  /// [e] in the shape of the server's printed bill, so that an offline bill
+  /// looks the same. It carries the local number and says it is temporary.
+  Map<String, dynamic> printedBill(Map<String, dynamic> e, {String cashier = ''}) {
+    int n(dynamic v) => (v as num?)?.toInt() ?? 0;
+    final sh = e['shop'] is Map ? Map<String, dynamic>.from(e['shop'] as Map) : shop;
+    var known = const <String, dynamic>{};
+    try {
+      known = Map<String, dynamic>.from(jsonDecode(LocalStore.get(_kBillShop) ?? '{}') as Map);
+    } catch (_) {
+      // no bill printed online yet
+    }
+    final last = known['shop'] is Map ? known['shop'] as Map : const {};
+    String own(String key, String lastKey) {
+      final v = '${sh[key] ?? ''}'.trim();
+      return v.isNotEmpty ? v : '${last[lastKey] ?? ''}';
+    }
+
+    final lines = (e['lines'] as List? ?? []).whereType<Map>().toList();
+    final tax = (e['tax'] as List? ?? []).whereType<Map>().toList();
+    var gross = 0;
+    final out = <Map<String, dynamic>>[];
+    final rates = <int, List<int>>{};
+    for (var i = 0; i < lines.length; i++) {
+      final l = lines[i];
+      final qty = n(l['qty']), price = n(l['unitPricePaise']);
+      final mrp = n(l['mrpPaise']) > price ? n(l['mrpPaise']) : price;
+      gross += '${l['soldBy']}' == 'WEIGHT' ? (mrp * qty + 500) ~/ 1000 : mrp * qty;
+      out.add({
+        'name': l['name'],
+        'soldBy': l['soldBy'],
+        'qty': qty,
+        'mrpPaise': mrp,
+        'pricePaise': price,
+        'amountPaise': n(l['linePaise']),
+      });
+      if (i < tax.length) {
+        final r = rates.putIfAbsent(n(l['gstPercent']), () => [0, 0, 0]);
+        r[0] += n(tax[i]['taxable']);
+        r[1] += n(tax[i]['cgst']);
+        r[2] += n(tax[i]['sgst']);
+      }
+    }
+    final net = n(e['totalPaise']) - n(e['roundOffPaise']);
+    final t = parseIst('${e['soldAt']}');
+    String p(int v) => v.toString().padLeft(2, '0');
+    return {
+      'shop': {
+        'name': own('shopName', 'name'),
+        'address': own('address', 'address'),
+        'email': '${last['email'] ?? ''}',
+        'phone': own('phone', 'phone'),
+        'gstin': own('gstin', 'gstin'),
+        'terms': '${last['terms'] ?? ''}',
+        'footer': own('receiptFooter', 'footer'),
+      },
+      'billNo': e['invoiceNo'] ?? e['localNo'],
+      'date': t == null ? '' : '${p(t.day)}-${p(t.month)}-${t.year}',
+      'time': t == null
+          ? ''
+          : '${p(t.hour % 12 == 0 ? 12 : t.hour % 12)}:${p(t.minute)}:${p(t.second)} ${t.hour < 12 ? 'AM' : 'PM'}',
+      'cashier': cashier,
+      'customer': '${e['mobile'] ?? ''}',
+      'city': '${known['city'] ?? ''}',
+      'lines': out,
+      'grossPaise': gross,
+      'discountPaise': n(e['manualDiscountPaise']),
+      'savingsPaise': gross - net,
+      'netPaise': net,
+      'chargesPaise': 0,
+      'payablePaise': n(e['totalPaise']),
+      'taxes': [
+        for (final r in rates.keys.toList()..sort())
+          {
+            'percent': r,
+            'taxablePaise': rates[r]![0],
+            'cgstPaise': rates[r]![1],
+            'sgstPaise': rates[r]![2],
+            'totalPaise': rates[r]!.fold<int>(0, (a, b) => a + b),
+          }
+      ],
+      'payments': e['payments'] ?? const [],
+      'changePaise': saleOf(e).changePaise,
+      if (e['invoiceNo'] == null) 'note': 'Offline bill: final invoice number comes after sync',
+    };
   }
 
   /// Plain monospace text for [e] at [width] columns. It is only a temporary

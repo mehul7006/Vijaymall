@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../customer/missing_screen.dart';
 import 'admin_purchases_reports.dart' show showPriceHistory;
+import '../../data/loose_item.dart';
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../data/api/product_images_api.dart';
@@ -82,6 +83,15 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
   int _posGen = 0; // bumps when the stored GST/HSN is (re)loaded
   bool _posReady = false; // stored values read (existing products)
   String _posBarcodes = '';
+
+  /// The admin moved the loose switch (or picked a unit) by hand: the name no
+  /// longer decides.
+  bool _looseTouched = false;
+
+  /// The pack (backend id) whose stored POS details are in the form. Only
+  /// these may be written back: saving a form that was never filled would
+  /// turn a loose item into a piece item and wipe its GST and barcodes.
+  String? _posFilledFor;
 
   /// Server answers `PLU_TAKEN` / `BARCODE_TAKEN` shown under the input.
   String? _posPluSrv;
@@ -174,8 +184,10 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
                                   value: draft.name,
                                   error: _localErr['name'] ??
                                       ApiException.fieldError(_fieldErr, ['nameEn', 'name']),
-                                  onChanged: (v) =>
-                                      setState(() => draft.name = v),
+                                  onChanged: (v) => setState(() {
+                                    draft.name = v;
+                                    _autoLoose(state, draft);
+                                  }),
                                 ),
                                 SelectField(
                                   label: 'Category',
@@ -195,6 +207,17 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
                         CardPanel(
                           title: 'GST & HSN',
                           child: _gstBlock(state, draft),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+
+                      // ---- Loose item (saved products have it in POS & tax) ----
+                      if (isNew && !_hasBackendPack(draft)) ...[
+                        CardPanel(
+                          title: 'Loose item',
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: _looseBlock(state, draft)),
                         ),
                         const SizedBox(height: 14),
                       ],
@@ -227,7 +250,9 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
                                   label: '',
                                   price: 0,
                                   mrp: 0,
-                                  unit: '',
+                                  unit: _posSoldBy == 'WEIGHT' && draft.variants.isEmpty
+                                      ? (_unitCode(state, _looseKg) ?? '')
+                                      : '',
                                   stock: 0,
                                 ));
                               }),
@@ -589,6 +614,11 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
               'error');
           return;
         }
+        // The POS card that appears now reads its details from the server:
+        // store what was chosen here (loose, GST) before that.
+        final posErr = await _savePosSilent(draft);
+        if (!mounted) return;
+        if (posErr != null) showToast(posErr, 'error');
         // The pack/POS cards appear now that the row exists on the server.
         if (mounted) setState(() {});
       }
@@ -645,13 +675,7 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
             ),
             const SizedBox(height: 12),
           ],
-          // On = sold loose like Loose Sugar: the counter asks for the weight (grams) and bills price-per-kg x weight.
-          // Picking a weight unit (kg, g, litre, ml) for the pack turns it on by itself.
-          _switchRow(
-            gt('Loose item – sold by weight (counter asks for grams)'),
-            _posSoldBy == 'WEIGHT',
-            (v) => setState(() => _posSoldBy = v ? 'WEIGHT' : 'UNIT'),
-          ),
+          ..._looseBlock(state, draft),
           FieldRow(
             flex: const [3, 2],
             children: [
@@ -688,8 +712,7 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
           if (_posSoldBy == 'WEIGHT') ...[
             const SizedBox(height: 8),
             const Hint(
-                'A loose item is sold at the counter by weight, like Loose Sugar: billing asks for the grams. Its price is per 1 kg '
-                '(use the unit kg) and its stock is kept in grams (2500 = 2.5 kg). A blank item code is given automatically. '
+                'A blank item code is given automatically. '
                 'Do not give it a 13-digit barcode that starts with the shop\'s weighed prefix.'),
           ],
           if (id != null) ...[
@@ -737,6 +760,95 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
     );
   }
 
+  /// The counter asks for this loose item's weight in kg (else in grams).
+  bool _looseKg = true;
+
+  /// The shop's own code of the kg (or gram) unit, if it has one.
+  String? _unitCode(AppState state, bool kg) {
+    for (final want in kg ? const ['kg', 'kgs', 'kilogram'] : const ['g', 'gm', 'gram', 'grams']) {
+      for (final u in state.activeUnits) {
+        if (u.soldBy == 'WEIGHT' && u.code.toLowerCase() == want) return u.code;
+      }
+    }
+    return null;
+  }
+
+  int get _loosePack => widget.productId == 'new' && !(_draft != null && _hasBackendPack(_draft!)) ? 0 : _posVariant;
+
+  bool _weightUnit(AppState state, String code) =>
+      state.units.any((u) => u.code == code && u.soldBy == 'WEIGHT');
+
+  void _setLoose(AppState state, Product draft, bool on) {
+    _posSoldBy = on ? 'WEIGHT' : 'UNIT';
+    if (on && _loosePack < draft.variants.length) {
+      final v = draft.variants[_loosePack];
+      if (!_weightUnit(state, v.unit)) v.unit = _unitCode(state, _looseKg) ?? v.unit;
+    }
+  }
+
+  void _setLooseUnit(AppState state, Product draft, bool kg) {
+    _looseKg = kg;
+    final code = _unitCode(state, kg);
+    if (code == null) {
+      showToast(gt(kg ? 'Add the unit kg first, under Units' : 'Add the unit g (gram) first, under Units'), 'error');
+      _looseKg = !kg;
+      return;
+    }
+    if (_loosePack < draft.variants.length) draft.variants[_loosePack].unit = code;
+  }
+
+  /// A new "Loose ..." product in Grocery is sold by weight by itself, until
+  /// the admin decides otherwise. A saved product is never switched silently:
+  /// its stock would change from pieces to grams.
+  void _autoLoose(AppState state, Product draft) {
+    if (_looseTouched || widget.productId != 'new' || _hasBackendPack(draft)) return;
+    final loose = looksLoose(draft.name, '${draft.category} ${_catName(state, draft.category)}');
+    if (loose != (_posSoldBy == 'WEIGHT')) _setLoose(state, draft, loose);
+  }
+
+  /// "Sold by weight" switch, and what the cashier types: kg or grams.
+  List<Widget> _looseBlock(AppState state, Product draft) {
+    final on = _posSoldBy == 'WEIGHT';
+    final unit = _loosePack < draft.variants.length ? draft.variants[_loosePack].unit : '';
+    final kg = unit.isEmpty ? _looseKg : typedInKg(unit);
+    final saved = _hasBackendPack(draft);
+    return [
+      _switchRow(
+        gt('Loose item – sold by weight (the counter asks for the weight)'),
+        on,
+        (v) => setState(() {
+          _looseTouched = true;
+          _setLoose(state, draft, v);
+        }),
+      ),
+      if (on) ...[
+        Text(gt('The counter asks for the weight in'),
+            style: const TextStyle(
+                fontFamily: AppTheme.uiFont, fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.ink)),
+        const SizedBox(height: 7),
+        Segmented(
+          options: [
+            SegmentOption('kg', gt('Kilogram (1.25 kg)')),
+            SegmentOption('g', gt('Gram (1250 g)')),
+          ],
+          value: kg ? 'kg' : 'g',
+          onChanged: (v) => setState(() => _setLooseUnit(state, draft, v == 'kg')),
+        ),
+        const SizedBox(height: 8),
+        Hint(gt('Price and MRP are always for 1 kg, also when the weight is typed in grams. Stock is counted in grams: 2500 = 2.5 kg.')),
+        const SizedBox(height: 12),
+      ] else if (saved &&
+          _posFilledFor != null &&
+          looksLoose(draft.name, '${draft.category} ${_catName(state, draft.category)}')) ...[
+        Text(
+            gt('This looks like a loose item, but the counter does not ask for its weight. Switch it on, then check the price (per kg) and the stock (in grams).'),
+            style: const TextStyle(
+                fontFamily: AppTheme.uiFont, fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.red)),
+        const SizedBox(height: 12),
+      ],
+    ];
+  }
+
   /// Check digit of every typed 8/12/13-digit barcode (same rule as the
   /// server, `72-barcode-labels.md`); null when all are fine.
   String? _barcodesError() {
@@ -775,6 +887,7 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
       _posReady = true;
       _posGen++;
       _posLoadedFor = id;
+      _posFilledFor = id;
       _posSoldBy = (dto.soldBy ?? 'UNIT') == 'WEIGHT' ? 'WEIGHT' : 'UNIT';
       _posPlu = dto.plu ?? '';
       _posGst = '${dto.gstPercent}';
@@ -852,7 +965,10 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
       showToast(err, 'error');
       return;
     }
-    setState(() => _posLoadedFor = id);
+    setState(() {
+      _posLoadedFor = id;
+      _posFilledFor = id;
+    });
     unawaited(GstCache.load(force: true));
     showToast('POS details saved');
   }
@@ -919,7 +1035,10 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
               leading: c.icon,
               selected: draft.category == c.id,
               onTap: () {
-                setState(() => draft.category = c.id);
+                setState(() {
+                  draft.category = c.id;
+                  _autoLoose(state, draft);
+                });
                 Navigator.of(ctx).pop();
               },
             ),
@@ -974,7 +1093,10 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
       showToast(res.error!, 'error');
       return;
     }
-    setState(() => draft.category = res.id ?? draft.category);
+    setState(() {
+      draft.category = res.id ?? draft.category;
+      _autoLoose(state, draft);
+    });
     showToast('Type added');
   }
 
@@ -1087,7 +1209,15 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
     }
     // Carry the POS/tax details along with the product save.
     if (state.backendMode && _hasBackendPack(draft)) {
-      unawaited(_savePosSilent(draft));
+      final posErr = await _savePosSilent(draft);
+      if (!mounted) return;
+      if (posErr != null) {
+        // the product is saved, its POS details are not: stay here so that
+        // they can be corrected (a loose item would not ask for its weight)
+        showToast('${gt('The product is saved, but not its POS details')}: $posErr', 'error');
+        setState(() {});
+        return;
+      }
     } else if (state.backendMode && isNew) {
       unawaited(_savePosWhenReady(state, draft));
     }
@@ -1097,9 +1227,12 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
 
   /// Re-save the POS/tax form for an existing product without a success
   /// toast (the card has its own save button that reports explicitly).
-  Future<void> _savePosSilent(Product draft) async {
-    final id = _backendId(draft);
-    if (id == null) return;
+  Future<String?> _savePosSilent(Product draft) async {
+    // the pack in the form: a saved product's chosen pack once its stored
+    // details were read, a new product's first pack
+    final id = _posFilledFor ??
+        (widget.productId == 'new' ? _backendId(draft) : null);
+    if (id == null) return null;
     final err = await StateScope.read(context).savePosAttributes(
       id,
       soldBy: _posSoldBy,
@@ -1112,7 +1245,8 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
           .where((b) => b.isNotEmpty)
           .toList(),
     );
-    if (mounted && err != null) showToast(err, 'error');
+    if (err == null) _posFilledFor = id;
+    return err;
   }
 
   /// One editable pack: name + price / mrp / stock + remove.
@@ -1193,7 +1327,11 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                'Price and MRP are per ${_unitLabel(v.unit).toLowerCase()}',
+                _weightUnit(st, v.unit)
+                    ? (weightSuffix(v.unit) == 'litre' || weightSuffix(v.unit) == 'ml'
+                        ? 'Price and MRP are per litre. Stock is in ml.'
+                        : 'Price and MRP are per kg. Stock is in grams.')
+                    : 'Price and MRP are per ${_unitLabel(v.unit).toLowerCase()}',
                 style: const TextStyle(
                   fontFamily: AppTheme.uiFont,
                   fontSize: 11.5,
@@ -1313,14 +1451,18 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
           for (final u in units)
             SheetOption(
               title: u.label,
-              sub: '${u.code} · price per ${u.label.toLowerCase()} · ${u.soldBy == 'WEIGHT' ? 'sold by weight' : 'sold by count'}',
+              sub: '${u.code} · price per ${u.soldBy == 'WEIGHT' ? (const ['ltr', 'ml', 'l', 'litre'].contains(u.code.toLowerCase()) ? 'litre' : 'kg') : u.label.toLowerCase()} · ${u.soldBy == 'WEIGHT' ? 'sold by weight' : 'sold by count'}',
               selected: current == u.code,
               onTap: () {
                 Navigator.of(ctx).pop();
                 setState(() {
                   draft.variants[i].unit = u.code;
                   // The pack the POS details belong to follows its unit: kg / g / litre / ml = loose, sold by weight.
-                  if (i == _posVariant) _posSoldBy = u.soldBy == 'WEIGHT' ? 'WEIGHT' : 'UNIT';
+                  if (i == _loosePack) {
+                    _looseTouched = true;
+                    _posSoldBy = u.soldBy == 'WEIGHT' ? 'WEIGHT' : 'UNIT';
+                    _looseKg = typedInKg(u.code);
+                  }
                 });
               },
             ),

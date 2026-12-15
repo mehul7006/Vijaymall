@@ -10,6 +10,7 @@ import '../../data/api/api_service.dart';
 import '../../data/api/dto.dart';
 import '../../data/api/pos_api.dart' show PosApi;
 import '../../data/api/pos_dto.dart';
+import '../../data/bill_doc.dart';
 import '../../data/local_store.dart';
 import '../../data/printing.dart';
 import '../../data/validators.dart';
@@ -228,7 +229,7 @@ class PosReceiptBox extends StatefulWidget {
 
 /// The paper the cashier last chose (32 = 58 mm, 48 = 80 mm), also used by
 /// the automatic payment slip.
-int posReceiptWidth() => LocalStore.get('pos.receiptWidth') == '48' ? 48 : 32;
+int posReceiptWidth() => LocalStore.get('pos.receiptWidth') == '32' ? 32 : 48;
 
 class _PosReceiptBoxState extends State<PosReceiptBox> {
   int _width = posReceiptWidth();
@@ -284,6 +285,8 @@ class _PosReceiptBoxState extends State<PosReceiptBox> {
                     child: CircularProgressIndicator(color: AppColors.red),
                   ),
                 )
+              : _r?.bill != null
+              ? BillPreview(_r!.bill!, columns: _width)
               : SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Text(
@@ -302,7 +305,7 @@ class _PosReceiptBoxState extends State<PosReceiptBox> {
             onTap: _r == null
                 ? null
                 : () async {
-                    final ok = await printReceipt(_r!.text,
+                    final ok = await printReceiptDto(_r!,
                         width: _width, title: widget.title);
                     if (!ok) {
                       showToast(

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../../data/api/dto.dart' show ReceiptDto;
+import '../../data/bill_doc.dart';
 import '../../data/desktop_bridge.dart';
 import '../../data/local_store.dart';
 import '../../data/printing.dart';
@@ -23,28 +25,6 @@ class AdminPrintersScreen extends StatefulWidget {
 
   @override
   State<AdminPrintersScreen> createState() => _AdminPrintersScreenState();
-}
-
-/// A receipt that shows at once whether the paper width fits.
-String sampleReceipt(int width) {
-  String mid(String s) => s.padLeft((width + s.length) ~/ 2);
-  String row(String a, String b) => a + b.padLeft(width - a.length);
-  return [
-    mid('VIJAY SUPER MALL'),
-    mid('PRINTER TEST'),
-    '-' * width,
-    row('Basmati Rice 1 kg', '125.00'),
-    row('Sugar 1 kg', '45.50'),
-    'બાસમતી ચોખા',
-    '-' * width,
-    row('TOTAL', 'Rs 170.50'),
-    '',
-    mid('$width letters in one line:'),
-    '1234567890' * (width ~/ 10) + '12345678'.substring(0, width % 10),
-    mid('Is the line above complete?'),
-    '',
-    '',
-  ].join('\n');
 }
 
 class _AdminPrintersScreenState extends State<AdminPrintersScreen> {
@@ -83,13 +63,13 @@ class _AdminPrintersScreenState extends State<AdminPrintersScreen> {
   Future<void> _test() async {
     setState(() => _busy = true);
     final direct = PrinterChoice.direct;
-    final ok = await printReceipt(sampleReceipt(_width),
+    final ok = await printReceiptDto(ReceiptDto(width: _width, bill: sampleBill),
         width: _width, title: 'Printer test');
     if (!mounted) return;
     setState(() => _busy = false);
     if (!ok) {
       showToast(
-          gt('The browser blocked the print window. Allow pop-ups for this page.'), 'error');
+          gt('The test bill could not be printed. Check the printer and try again.'), 'error');
     } else if (direct) {
       showToast(gt('Sent to the printer'));
     }
@@ -160,6 +140,22 @@ class _AdminPrintersScreenState extends State<AdminPrintersScreen> {
             AppChip('80 mm', selected: _width == 48, onTap: () => _setWidth(48)),
           ]),
           const SizedBox(height: 14),
+          Text(gt('How dark the bill prints'),
+              style: const TextStyle(
+                  fontFamily: AppTheme.uiFont,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink2)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 8, children: [
+            for (final (v, l) in const [('NORMAL', 'Normal'), ('DARK', 'Dark'), ('EXTRA', 'Extra dark')])
+              AppChip(gt(l),
+                  selected: PrinterChoice.darkness == v,
+                  onTap: () => setState(() => PrinterChoice.darkness = v)),
+          ]),
+          const SizedBox(height: 6),
+          Hint(gt('Still pale with Extra dark? Raise the density in the printer\'s own settings in Windows, or check that the paper roll is not old.')),
+          const SizedBox(height: 14),
           AppButton(gt('Print a test receipt'), loading: _busy, onTap: _busy ? null : _test),
         ]),
       ),
@@ -172,7 +168,7 @@ class _AdminPrintersScreenState extends State<AdminPrintersScreen> {
                 (v) => PrinterChoice.label = v),
             const SizedBox(height: 10),
             Hint(gt(
-                'Used for TSPL, ZPL and ESC/POS labels: after making the labels, press "Print on the label printer". PDF labels use the print window.')),
+                'Barcode labels print straight on this printer. Choose the roll size (3420, 10050, ...) on the Barcode labels page.')),
           ]),
         ),
       ],

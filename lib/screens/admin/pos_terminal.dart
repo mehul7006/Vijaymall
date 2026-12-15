@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/api/api_exception.dart';
 import '../../data/api/pos_dto.dart';
+import '../../data/local_store.dart';
 import '../../data/validators.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
@@ -30,10 +31,18 @@ class PosMachineHolder {
   final String mode;
   TerminalSessionDto? session;
 
+  /// The server has no working connection to this machine yet.
+  bool notSetUp = false;
+
   /// Called on every session answer so the till can keep the open payment in
   /// browser storage and resume it after a page refresh (P3 F6 crash recovery).
   void Function(TerminalSessionDto)? onSession;
 }
+
+/// Whether choosing Card or UPI sends the amount to the machine at once
+/// (on this PC); otherwise it goes when Charge is pressed.
+bool posMachineAuto() => LocalStore.get('pos.machineAuto') != '0';
+void setPosMachineAuto(bool on) => LocalStore.set('pos.machineAuto', on ? '1' : '0');
 
 String _rs(int paise) {
   final p = paise.abs() % 100;
@@ -48,6 +57,9 @@ String _rs(int paise) {
 /// the cashier confirm (manual machine), cancel or void it. Returns the
 /// APPROVED session when the cashier presses "Use this payment"; otherwise
 /// null, with the latest session left in [holder].
+const notConnectedText =
+    'This machine is not connected, so nothing is sent to it. To send the amount or QR to the Paytm machine, add and connect it under Bank and settlements, Paytm machines.';
+
 Future<TerminalSessionDto?> showPosTerminalSheet(
   BuildContext context, {
   required PosMachineHolder holder,
@@ -150,6 +162,7 @@ class _TerminalBodyState extends State<_TerminalBody> {
           amountPaise: widget.amountPaise,
           reference: _h.reference,
           moneyAccountId: _h.channel.moneyAccountId,
+          mode: _h.mode,
         ));
     if (!mounted) return;
     if (s != null) {
@@ -179,6 +192,8 @@ class _TerminalBodyState extends State<_TerminalBody> {
         _h.reference = _newRef();
         return '${e.message} ${gt('Press Try again to start a new payment.')}';
       case 'TERMINAL_NOT_CONFIGURED':
+      case 'PAYTM_NOT_CONFIGURED':
+        _h.notSetUp = true;
         return gt('This machine is not set up on the server. Close this and take the payment with a typed reference instead, or ask an admin.');
       case 'RATE_LIMITED':
         return gt('Too many card payments in a minute. Wait a little and try again.');
@@ -464,13 +479,19 @@ class _TerminalBodyState extends State<_TerminalBody> {
               child: Text(
                   s.needsManualConfirm
                       ? gt('Charge the customer on the bank machine, then type the approval code below.')
-                      : gt('Waiting for the customer to pay on the machine...'),
+                      : _h.mode == 'UPI'
+                          ? gt('The QR with the amount is on the machine. Waiting for the customer to pay...')
+                          : gt('The amount is on the machine. Waiting for the card...'),
                   style: _b),
             ),
           ]),
           if (msg.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(msg, style: _m),
+          ],
+          if (s.needsManualConfirm) ...[
+            const SizedBox(height: 6),
+            Text(gt(notConnectedText), style: _b.copyWith(color: AppColors.red)),
           ],
           const SizedBox(height: 6),
           _details(s),

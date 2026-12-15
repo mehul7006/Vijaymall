@@ -22,6 +22,7 @@ import '../data/flash_store.dart';
 import '../data/models.dart';
 import '../data/razorpay_checkout.dart';
 import '../data/seed_data.dart' as seed;
+import '../data/shortcuts.dart';
 import '../data/store_profile_cache.dart';
 import 'gu_strings.dart';
 
@@ -7128,8 +7129,11 @@ class AppState extends ChangeNotifier {
   ///
   /// Returns the product AND the quantity the code implies (1 for a pack
   /// barcode, grams for a weighed scale label). On a failure the backend's
-  /// reason (e.g. "weighed item: enter the weight") is left in [apiLastError].
+  /// reason (e.g. "weighed item: enter the weight") is left in
+  /// [posScanReason]: the till decides whether the cashier has to read it.
+  String? posScanReason;
   Future<PosScanDto?> posScan(String code) async {
+    posScanReason = null;
     final clean = code.trim();
     if (clean.isEmpty) return null;
     try {
@@ -7138,7 +7142,7 @@ class AppState extends ChangeNotifier {
     } on ApiException catch (e) {
       // 404 = unknown code (cashier searches by name); 400 = a readable
       // reason such as a bad check digit or "weighed item: enter the weight".
-      apiLastError = e.statusCode == 404 ? null : e.message;
+      posScanReason = e.statusCode == 404 ? null : e.message;
       return null;
     } catch (_) {
       return null;
@@ -7494,6 +7498,7 @@ class AppState extends ChangeNotifier {
     if (!backendMode) return;
     try {
       posShop = await Api.instance.pos.getShop();
+      ShopKeys.instance.apply(posShop?.shortcuts);
       _changed();
     } catch (_) {
       // Till falls back to the store details.

@@ -32,6 +32,7 @@ import '../screens/admin/admin_push_screen.dart';
 import '../screens/admin/admin_product_edit_screen.dart';
 import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_shop_settings_screen.dart';
+import '../screens/admin/admin_shortcuts_screen.dart';
 import '../screens/admin/admin_staff_screen.dart';
 import '../screens/admin/admin_salary_screen.dart';
 import '../screens/admin/admin_sales_register_screen.dart';
@@ -249,6 +250,8 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return const AdminWhatsAppScreen();
     case 'printers':
       return const AdminPrintersScreen();
+    case 'shortcuts':
+      return const AdminShortcutsScreen();
     case 'updates':
       return const AdminUpdatesScreen();
     case 'whatsapp-bills':

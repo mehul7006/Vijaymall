@@ -1,7 +1,7 @@
 name: vijay_super_mall
 description: Vijay Super Mall — customer & admin app (Flutter, one codebase for mobile and web).
 publish_to: "none"
-version: 1.1.0+10100
+version: 1.2.3+10203
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -26,6 +26,7 @@ flutter:
 
   assets:
     - assets/landing/
+    - assets/bill/
 
   fonts:
     - family: PlusJakartaSans
@@ -49,6 +50,13 @@ flutter:
         - asset: assets/fonts/HindVadodara-600.ttf
           weight: 600
         - asset: assets/fonts/HindVadodara-700.ttf
+          weight: 700
+    # same letter widths as Cambria, the font the printed bill uses on Windows
+    - family: Caladea
+      fonts:
+        - asset: assets/fonts/Caladea-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Caladea-Bold.ttf
           weight: 700
     - family: DMSerifDisplay
       fonts:

@@ -199,6 +199,7 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
     if (route.startsWith('/admin/whatsapp')) return 'WhatsApp messages';
     if (route.startsWith('/admin/printers')) return 'Printers';
+    if (route.startsWith('/admin/shortcuts')) return 'Shortcut keys';
     if (route.startsWith('/admin/updates')) return 'Version and updates';
     if (route.startsWith('/admin/push')) return 'Push notifications';
     if (route.startsWith('/admin/coupons')) return 'Coupons';
@@ -1549,6 +1550,7 @@ const List<_SideGroup> _adminGroups = [
         '/admin/system?tab=config'),
     _SideItem('whatsapp', 'WhatsApp messages', 'વોટ્સએપ સંદેશા', '/admin/whatsapp'),
     _SideItem('ticket', 'Printers', 'પ્રિન્ટર', '/admin/printers'),
+    _SideItem('grid', 'Shortcut keys', 'શોર્ટકટ કી', '/admin/shortcuts'),
     _SideItem('refresh', 'Version and updates', 'વર્ઝન અને અપડેટ', '/admin/updates'),
     _SideItem('whatsapp', 'WhatsApp bills', 'વોટ્સએપ બિલ',
         '/admin/whatsapp-bills'),

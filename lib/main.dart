@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+
 import 'package:flutter/material.dart';
 
 import 'data/api/api_service.dart';
@@ -5,8 +7,10 @@ import 'data/api/session_store.dart';
 import 'data/app_version.dart';
 import 'data/cart_store.dart';
 import 'data/seed_data.dart' as seed;
+import 'data/shortcut_hub.dart';
+import 'data/shortcuts.dart';
 import 'data/store_profile_cache.dart';
-import 'nav/nav.dart' show go;
+import 'nav/nav.dart' show Nav, go, rootNavKey;
 import 'nav/router.dart';
 import 'provider/state_scope.dart';
 import 'state/app_state.dart';
@@ -70,6 +74,8 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
     // no API error can pass silently; screens that already toast the same
     /// message keep working because the field is never cleared.
     _state.addListener(_watchApiErrors);
+    _state.addListener(_loadKeys);
+    ShortcutHub.instance.add(_onKey);
     // If a real session was restored, adopt the user and (for admins) pull
     // live data from the backend once the first frame is up.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -93,6 +99,29 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
     });
   }
 
+  bool _keysLoaded = false;
+
+  /// The shop's shortcut keys, once for every staff sign-in.
+  void _loadKeys() {
+    final staff = _state.isBackendStaff;
+    if (staff == _keysLoaded) return;
+    _keysLoaded = staff;
+    if (staff) unawaited(_state.posLoadShop());
+  }
+
+  /// Pages with a shortcut key, from any admin page.
+  bool _onKey(String combo) {
+    if (!_state.isAdminAllowed || !Nav.instance.route.startsWith('/admin')) return false;
+    final a = ShopKeys.instance.actionOf(combo);
+    final to = a?.route;
+    if (to == null) return false;
+    // counter staff only have these pages; with a window open, finish that first
+    final open = _state.adminPagesAllowed ||
+        const ['/admin/pos', '/admin/orders', '/admin/shift'].contains(to);
+    if (open && !(rootNavKey.currentState?.canPop() ?? false)) go(to);
+    return true;
+  }
+
   void _watchApiErrors() {
     final err = _state.apiLastError;
     if (err == null) {
@@ -107,6 +136,8 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _state.removeListener(_watchApiErrors);
+    _state.removeListener(_loadKeys);
+    ShortcutHub.instance.remove(_onKey);
     super.dispose();
   }
 

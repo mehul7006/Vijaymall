@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'api/dto.dart' show ReceiptDto;
+import 'bill_doc.dart';
+import 'bill_logo.dart';
 import 'desktop_bridge.dart';
 import 'local_store.dart';
 import 'print_text.dart';
@@ -17,6 +21,15 @@ class PrinterChoice {
 
   static String get label => LocalStore.get(_label) ?? '';
   static set label(String v) => _put(_label, v);
+
+  static const _dark = 'print.darkness';
+
+  /// How dark bills are printed on this PC: NORMAL, DARK or EXTRA.
+  static String get darkness => LocalStore.get(_dark) ?? 'DARK';
+  static set darkness(String v) => _put(_dark, v);
+
+  /// Extra thickness of letters and lines, in mm.
+  static double get ink => switch (darkness) { 'NORMAL' => 0, 'EXTRA' => .2, _ => .1 };
 
   static void _put(String k, String v) =>
       v.isEmpty ? LocalStore.remove(k) : LocalStore.set(k, v);
@@ -48,6 +61,46 @@ Future<bool> printReceipt(String text,
     // printer removed or renamed: the print window still gets the bill out
     return printTextInPage(text, width: width, title: title);
   }
+}
+
+/// Prints a receipt from the server: a counter bill in its full layout (shop
+/// head, MRP, savings, GST table, logo), any other slip as plain text.
+Future<bool> printReceiptDto(ReceiptDto r,
+    {required int width, String title = 'Receipt', bool auto = false}) async {
+  final bill = r.bill;
+  if (bill == null) {
+    return printReceipt(r.text, width: width, title: title, auto: auto);
+  }
+  BillLogo? pic;
+  try {
+    pic = await BillLogo.load();
+  } catch (_) {
+    // a bill without its picture is better than no bill
+  }
+  final doc = BillDoc.of(bill, columns: width, logo: pic);
+  final logo = pic?.base64 ?? '';
+  if (PrinterChoice.direct) {
+    try {
+      await desktopRequest('printBill', {
+        'printer': PrinterChoice.receipt,
+        'bill': {...doc.toJson(), 'ink': PrinterChoice.ink},
+        'logo': logo,
+        'title': title,
+      });
+      return true;
+    } on TimeoutException {
+      // it may still be printing: a second copy would be worse than none
+      return false;
+    } catch (_) {
+      // an older Windows program, or the printer is gone: the print window
+      // still gets the bill out
+    }
+  }
+  return printBillInPage(doc.toSvg(logo, ink: PrinterChoice.ink),
+      paperMm: doc.paperMm,
+      widthMm: doc.widthMm,
+      heightMm: doc.heightMm,
+      title: title);
 }
 
 /// Sends label commands (TSPL, ZPL, ESC/POS) unchanged to the label printer.

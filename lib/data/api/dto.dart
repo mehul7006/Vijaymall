@@ -873,6 +873,10 @@ class ShopSettingDto {
   /// (admin setting whatsapp.billsEnabled).
   bool whatsappBillsEnabled = false;
 
+  /// `GET /pos/shop`: the shortcut keys the admin changed, as saved (JSON);
+  /// null when the server does not know them yet.
+  String? shortcuts;
+
   /// `GET /pos/shop`: a non-cash supplier payment / refund must name the
   /// bank account when several are active (true when the server does not
   /// say). False: the server falls back to the default account.
@@ -948,6 +952,7 @@ class ShopSettingDto {
         autoPrintPaymentSlip = j['autoPrintPaymentSlip'] as bool? ?? true,
         whatsappBillsEnabled = j['whatsappBillsEnabled'] as bool? ?? false,
         bankRequireAccount = j['bankRequireAccount'] as bool? ?? true,
+        shortcuts = j['shortcuts']?.toString(),
         details = j['details']?.toString(),
         logoUrl = j['logoUrl']?.toString(),
         openHours = j['openHours']?.toString(),
@@ -2038,11 +2043,18 @@ class ReceiptDto {
   int width;
   String text;
 
-  ReceiptDto({this.width = 32, this.text = ''});
+  /// The same bill as data, for the printed layout with MRP, savings and the
+  /// GST table; null for credit notes and other slips (text only).
+  Map<String, dynamic>? bill;
+
+  ReceiptDto({this.width = 32, this.text = '', this.bill});
 
   ReceiptDto.fromJson(Map<String, dynamic> j)
       : width = (j['width'] as num?)?.toInt() ?? 32,
-        text = j['text']?.toString() ?? '';
+        text = j['text']?.toString() ?? '',
+        bill = j['bill'] is Map
+            ? Map<String, dynamic>.from(j['bill'] as Map)
+            : null;
 }
 
 /// `GET /pos/barcode/{code}` -> product + the quantity the code implies

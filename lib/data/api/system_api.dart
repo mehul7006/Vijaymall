@@ -80,6 +80,9 @@ class UpdateStatus {
   final String? lastResult;
   final String? releasePage;
 
+  /// Whether a new version is installed by itself every night at 3 AM.
+  final bool nightly;
+
   UpdateStatus.fromJson(Map<String, dynamic> j)
       : current = j['current']?.toString() ?? '',
         latest = j['latest']?.toString(),
@@ -93,7 +96,8 @@ class UpdateStatus {
         canInstall = j['canInstall'] == true,
         configured = j['configured'] == true,
         lastResult = j['lastResult']?.toString(),
-        releasePage = j['releasePage']?.toString();
+        releasePage = j['releasePage']?.toString(),
+        nightly = j['nightly'] == true;
 }
 
 class UpdateApi {
@@ -108,6 +112,9 @@ class UpdateApi {
       _read(await Api.instance.client.post('/admin/updates/check'));
   static Future<UpdateStatus> install() async =>
       _read(await Api.instance.client.post('/admin/updates/install'));
+  static Future<UpdateStatus> setNightly(bool enabled) async => _read(await Api
+      .instance.client
+      .put('/admin/updates/nightly', body: {'enabled': enabled}));
 }
 
 /// One WhatsApp message about an online order (`/admin/order-messages`).
