@@ -23,6 +23,9 @@ const Map<String, String> guSystem = {
   'Not checked yet.': 'હજી તપાસ્યું નથી.',
   'Check now': 'હમણાં તપાસો',
   'Automatic update': 'આપમેળે અપડેટ',
+  'Configuration is locked': 'કન્ફિગરેશન લૉક છે',
+  'Tap the version number 7 times and type the master password to open the configuration (API keys, payment, SMS, e-mail, WhatsApp, updates and all other settings).':
+      'કન્ફિગરેશન ખોલવા વર્ઝન નંબર પર 7 વાર ટૅપ કરો અને માસ્ટર પાસવર્ડ લખો (API કી, પેમેન્ટ, SMS, ઈ-મેલ, WhatsApp, અપડેટ અને બાકીનાં બધાં સેટિંગ્સ).',
   'Update automatically every night at 3 AM': 'દરરોજ રાત્રે 3 વાગ્યે આપમેળે અપડેટ કરો',
   'New versions will be installed every night at 3 AM': 'નવાં વર્ઝન દરરોજ રાત્રે 3 વાગ્યે ઇન્સ્ટોલ થશે',
   'Nightly update switched off': 'રાત્રિનું અપડેટ બંધ કર્યું',

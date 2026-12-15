@@ -1,3 +1,4 @@
+import '../data/api/system_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -1579,7 +1580,18 @@ class _AdminSidebarState extends State<_AdminSidebar> {
   final ScrollController _scroll = ScrollController();
 
   @override
+  void initState() {
+    super.initState();
+    MasterLock.instance.addListener(_lockChanged);
+  }
+
+  void _lockChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    MasterLock.instance.removeListener(_lockChanged);
     _scroll.dispose();
     super.dispose();
   }
@@ -1670,7 +1682,13 @@ class _AdminSidebarState extends State<_AdminSidebar> {
     );
   }
 
-  List<Widget> _group(_SideGroup g, String? active, bool gu, int pending) {
+  List<Widget> _group(_SideGroup g0, String? active, bool gu, int pending) {
+    // Configuration shows only after 7 taps on the version and the master password
+    final g = MasterLock.instance.isOpen
+        ? g0
+        : _SideGroup(g0.key, g0.label, g0.labelGu,
+            [for (final i in g0.items) if (i.target != hiddenSettingsRoute) i]);
+    if (g.items.isEmpty) return const [];
     final holdsActive = g.items.any((i) => i.target == active);
     final single = g.items.length == 1 || g.key == 'work';
     final open = single || (_open[g.key] ?? (holdsActive || g.key == 'sales'));

@@ -10,6 +10,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
+import '../../data/api/system_api.dart';
 import '../../widgets/version_widgets.dart';
 import '../../state/gu_strings.dart';
 
@@ -30,6 +31,22 @@ class _MoreBody extends StatefulWidget {
 
 class _MoreBodyState extends State<_MoreBody> {
   bool _resetting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    MasterLock.instance.addListener(_lockChanged);
+  }
+
+  void _lockChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    MasterLock.instance.removeListener(_lockChanged);
+    super.dispose();
+  }
 
   void _reset() {
     if (_resetting) return;
@@ -91,8 +108,10 @@ class _MoreBodyState extends State<_MoreBody> {
                                 '/admin/system?tab=profile'),
                             _navRow('coin', 'Refunds',
                                 '/admin/system?tab=refunds'),
-                            _navRow('filter', 'Configuration',
-                                '/admin/system?tab=config'),
+                            // only after 7 taps on the version + master password
+                            if (MasterLock.instance.isOpen)
+                              _navRow('filter', 'Configuration',
+                                  hiddenSettingsRoute),
                             _navRow('whatsapp', 'WhatsApp messages',
                                 '/admin/whatsapp'),
                             _navRow('ticket', 'Printers', '/admin/printers'),

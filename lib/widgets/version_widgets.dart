@@ -68,6 +68,7 @@ Future<void> openHiddenSettings(BuildContext context) async {
       showToast(
           gt('No master password is set yet. Run the Setup program on the main PC and type one.'),
           'error');
+      go(hiddenSettingsRoute);
       return;
     }
     if (!s.open) {

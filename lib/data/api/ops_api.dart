@@ -91,7 +91,8 @@ class OpsApi {
   Future<TestResultDto> testConfig(String target,
       {Map<String, String>? args}) async {
     final raw = await _client.post('/admin/config/test/$target',
-        body: args == null ? null : {'args': args});
+        body: args == null ? null : {'args': args},
+        headers: MasterLock.instance.headers);
     return TestResultDto.fromJson(Map<String, dynamic>.from(raw as Map));
   }
 
