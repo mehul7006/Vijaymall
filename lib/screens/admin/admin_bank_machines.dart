@@ -14,7 +14,12 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
+import '../../data/api/api_service.dart';
+import '../../data/api/dto_ops.dart';
+import '../../data/api/system_api.dart';
+import '../../widgets/version_widgets.dart';
 import 'admin_bank_common.dart';
+import 'pos_terminal.dart' show posMachineAuto, setPosMachineAuto;
 
 /// Paytm machines master (`73-paytm-terminal.md`, "Machines master").
 /// Built to the guide; never run against a real Paytm account.
@@ -127,16 +132,68 @@ class _BankMachinesTabState extends State<BankMachinesTab> {
     if (mounted) setState(() => _busy.remove(t.id));
   }
 
+  /// MID, merchant key and channel id are behind the master password.
+  Future<void> _connect() async {
+    try {
+      final s = await MasterLock.instance.status();
+      if (!mounted) return;
+      if (!s.open) {
+        final ok = await showDialog<bool>(
+            context: context, builder: (_) => const MasterPasswordDialog());
+        if (ok != true || !mounted) return;
+      }
+      final view = await Api.instance.ops.getConfig();
+      if (!mounted) return;
+      final saved = await showAppSheet<bool>(
+        context: context,
+        title: gt('Paytm connection'),
+        sub: gt('From Paytm, for this shop'),
+        builder: (_) => _PaytmForm(view),
+      );
+      if (saved == true) showToast(gt('Saved. Now press Test on the machine.'), 'success');
+    } catch (e) {
+      showToast(bankError(e), 'error');
+    }
+  }
+
+  Widget _step(int n, String title, String copy, Widget? action) => BankCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('$n. ${gt(title)}', style: bankStyle(14, FontWeight.w800, AppColors.ink)),
+          const SizedBox(height: 3),
+          Text(gt(copy), style: bankStyle(12.5, FontWeight.w600, AppColors.ink2)),
+          if (action != null) ...[const SizedBox(height: 10), action],
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     final p = _page;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppButton('Add machine', icon: 'plus', block: true, onTap: () => _edit()),
+        const BankInfoLine(
+            'How it works: the till sends the amount over the internet to Paytm, and Paytm shows it on this machine (card, or a QR with the amount). When the customer has paid, the bill is completed by itself. Being on the same Wi-Fi is not needed, both only need internet.'),
+        const SizedBox(height: 8),
+        _step(1, 'Add the machine', 'The TID is on the machine and on its slips (8 characters).',
+            AppButton('Add machine', icon: 'plus', block: true, onTap: () => _edit())),
+        _step(2, 'Connect it to Paytm',
+            'Type the MID, and the merchant key and channel id from Paytm. Ask Paytm: "Enable wireless (cloud) ECR billing integration on my MID and TID, and send me the merchant key and channel id."',
+            AppButton('Paytm connection', icon: 'lock', block: true, onTap: _connect)),
+        _step(3, 'Press Test on the machine below', 'It checks the connection and moves no money.', null),
+        Row(children: [
+          AppSwitch(
+              value: posMachineAuto(),
+              onChanged: (v) => setState(() => setPosMachineAuto(v))),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+                gt('Send the amount to the machine as soon as Card or UPI is chosen (this PC). Off: it is sent when Charge is pressed.'),
+                style: bankStyle(13, FontWeight.w700, AppColors.ink)),
+          ),
+        ]),
         const SizedBox(height: 8),
         const BankInfoLine(
-            'Paytm credentials are on the Configuration screen. Test sends a harmless status call and never moves money. Not verified against a real Paytm account yet.'),
+            'Not tried with a real Paytm account yet: after the test is OK, take one payment of Rs 1 before using it for customers.'),
         const SizedBox(height: 4),
         Align(
           alignment: Alignment.centerLeft,
@@ -232,6 +289,103 @@ class _BankMachinesTabState extends State<BankMachinesTab> {
       ),
     );
   }
+}
+
+/// The Paytm settings the till needs, in one place. Saving switches the
+/// connection on when everything is there.
+class _PaytmForm extends StatefulWidget {
+  const _PaytmForm(this.view);
+  final ConfigViewDto view;
+
+  @override
+  State<_PaytmForm> createState() => _PaytmFormState();
+}
+
+class _PaytmFormState extends State<_PaytmForm> {
+  late final Map<String, ConfigItemDto> _now = {
+    for (final g in widget.view.groups)
+      for (final i in g.items)
+        if (i.key.startsWith('paytm.')) i.key: i
+  };
+  late String _mid = _now['paytm.mid']?.value ?? '';
+  late String _channel = _now['paytm.channelId']?.value ?? '';
+  late bool _live = _mid.isEmpty || _now['paytm.environment']?.value == 'PRODUCTION';
+  String _key = '';
+  bool _busy = false;
+  Map<String, String> _err = const {};
+
+  bool get _hasKey => _now['paytm.merchantKey']?.isSet ?? false;
+
+  Future<void> _save() async {
+    final e = <String, String>{
+      if (_mid.trim().isEmpty) 'mid': gt('Type the MID from Paytm'),
+      if (_key.trim().isNotEmpty && _key.trim().length != 16)
+        'key': gt('The merchant key has exactly 16 characters'),
+    };
+    setState(() => _err = e);
+    if (e.isNotEmpty || _busy) return;
+    final complete = _channel.trim().isNotEmpty && (_hasKey || _key.trim().isNotEmpty);
+    setState(() => _busy = true);
+    try {
+      await Api.instance.ops.saveConfig({
+        'paytm.mid': _mid.trim(),
+        'paytm.channelId': _channel.trim(),
+        if (_key.trim().isNotEmpty) 'paytm.merchantKey': _key.trim(),
+        'paytm.environment': _live ? 'PRODUCTION' : 'STAGING',
+        'paytm.enabled': '$complete',
+      });
+      if (!mounted) return;
+      if (!complete) {
+        showToast(gt('Saved. The machine stays off until the merchant key and channel id are typed too.'));
+      }
+      Navigator.of(context).pop(complete);
+    } catch (ex) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showToast(
+          ex is ApiException && ex.fields.isNotEmpty ? ex.fields.values.first : bankError(ex), 'error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppField(
+              label: gt('Merchant id (MID)'),
+              value: _mid,
+              maxLength: 40,
+              error: _err['mid'],
+              onChanged: (v) => _mid = v),
+          bankGap(10),
+          AppField(
+              label: gt('Merchant key'),
+              value: _key,
+              obscure: true,
+              maxLength: 64,
+              placeholder: _hasKey ? gt('Saved. Leave blank to keep it.') : gt('16 characters'),
+              error: _err['key'],
+              onChanged: (v) => _key = v),
+          bankGap(10),
+          AppField(
+              label: gt('Channel id'),
+              value: _channel,
+              maxLength: 40,
+              onChanged: (v) => _channel = v),
+          bankGap(10),
+          Segmented(
+            options: [
+              SegmentOption('live', gt('Real payments')),
+              SegmentOption('test', gt('Paytm test system')),
+            ],
+            value: _live ? 'live' : 'test',
+            onChanged: (v) => setState(() => _live = v == 'live'),
+          ),
+          bankGap(16),
+          AppButton(gt('Save'), block: true, loading: _busy, onTap: _busy ? null : _save),
+          const SizedBox(height: 8),
+        ],
+      );
 }
 
 class _MachineForm extends StatefulWidget {

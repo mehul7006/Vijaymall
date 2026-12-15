@@ -253,11 +253,11 @@ class _UnitsBodyState extends State<_UnitsBody> {
   /// up in every product's unit picker.
   static final _presets = <({String code, String en, String gu, String soldBy, String hint})>[
     (code: 'kg', en: 'Kilogram', gu: 'કિલોગ્રામ', soldBy: 'WEIGHT', hint: gt('price per kg')),
-    (code: 'g', en: 'Gram', gu: 'ગ્રામ', soldBy: 'WEIGHT', hint: gt('price per gram')),
+    (code: 'g', en: 'Gram', gu: 'ગ્રામ', soldBy: 'WEIGHT', hint: gt('price per kg, weight typed in grams')),
     (code: 'pc', en: 'Piece', gu: 'નંગ', soldBy: 'UNIT', hint: gt('price per item')),
     (code: 'doz', en: 'Dozen', gu: 'ડઝન', soldBy: 'UNIT', hint: gt('price per dozen')),
     (code: 'ltr', en: 'Litre', gu: 'લિટર', soldBy: 'WEIGHT', hint: gt('price per litre')),
-    (code: 'ml', en: 'Millilitre', gu: 'મિલી', soldBy: 'WEIGHT', hint: gt('price per ml')),
+    (code: 'ml', en: 'Millilitre', gu: 'મિલી', soldBy: 'WEIGHT', hint: gt('price per litre, typed in ml')),
   ];
 
   List<({String code, String en, String gu, String soldBy, String hint})>

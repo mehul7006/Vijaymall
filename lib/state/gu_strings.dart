@@ -1,4 +1,5 @@
 import 'gu_bank.dart';
+import 'gu_v120.dart';
 import 'gu_sales_register.dart';
 import 'gu_auditfix.dart';
 import 'gu_tillfix.dart';
@@ -45,7 +46,7 @@ String gt(String en) {
   if (fl != null) return fl;
   final pr = guPayroll[en] ?? guSalesRegister[en] ?? guSystem[en];
   if (pr != null) return pr;
-  final gb = guBank[en] ?? kGuAuditFix[en] ?? guTillfix[en] ?? guBankfix[en] ?? guGst[en] ?? guGst2[en] ?? guCore10[en] ?? guCore20[en] ?? guCore40[en] ?? guP1[en] ?? guLots[en] ?? guLabels[en] ?? guCounter[en] ?? guPurchases[en] ?? guCore[en];
+  final gb = guV120[en] ?? guBank[en] ?? kGuAuditFix[en] ?? guTillfix[en] ?? guBankfix[en] ?? guGst[en] ?? guGst2[en] ?? guCore10[en] ?? guCore20[en] ?? guCore40[en] ?? guP1[en] ?? guLots[en] ?? guLabels[en] ?? guCounter[en] ?? guPurchases[en] ?? guCore[en];
   if (gb != null) return gb;
   final pu = guPush[en];
   if (pu != null) return pu;

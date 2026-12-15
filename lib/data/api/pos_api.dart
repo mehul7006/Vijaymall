@@ -1,3 +1,4 @@
+import '../pos_offline.dart';
 import 'api_client.dart';
 import 'api_exception.dart';
 import 'dto.dart';
@@ -273,7 +274,10 @@ class PosApi {
     // Backend accepts only 32 (58 mm paper) or 48 (80 mm paper).
     final raw = await _client.get('/pos/sales/$id/receipt',
         query: {'width': '${width == 48 ? 48 : 32}'});
-    return ReceiptDto.fromJson(Map<String, dynamic>.from(raw as Map));
+    final r = ReceiptDto.fromJson(Map<String, dynamic>.from(raw as Map));
+    // an offline bill needs the shop's e-mail, terms and city too
+    PosOffline.instance.rememberBillShop(r.bill);
+    return r;
   }
 
   /// `GET /pos/sales/{id}/whatsapp` - where the bill's WhatsApp message
@@ -449,8 +453,11 @@ class PosApi {
     required int amountPaise,
     required String reference,
     String? moneyAccountId,
+    String? mode,
   }) async {
     final raw = await _client.post('/pos/terminal/payments', body: {
+      // CARD opens the card screen, UPI shows the QR with the amount
+      if (mode == 'CARD' || mode == 'UPI') 'mode': mode,
       'amountPaise': amountPaise,
       'reference': reference,
       if (moneyAccountId != null && moneyAccountId.isNotEmpty)

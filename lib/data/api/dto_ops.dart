@@ -325,7 +325,11 @@ class ConfigGroupDto {
   ConfigGroupDto.fromJson(Map<String, dynamic> j)
       : group = _s(j['group']),
         label = _s(j['label']),
-        items = _maps(j['items']).map(ConfigItemDto.fromJson).toList();
+        // the shortcut keys have their own page
+        items = _maps(j['items'])
+            .map(ConfigItemDto.fromJson)
+            .where((i) => i.key != 'pos.shortcuts')
+            .toList();
 }
 
 class ConfigViewDto {

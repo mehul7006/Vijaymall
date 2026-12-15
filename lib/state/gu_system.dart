@@ -22,6 +22,14 @@ const Map<String, String> guSystem = {
   'You have the newest version': 'તમારી પાસે સૌથી નવું વર્ઝન છે',
   'Not checked yet.': 'હજી તપાસ્યું નથી.',
   'Check now': 'હમણાં તપાસો',
+  'Automatic update': 'આપમેળે અપડેટ',
+  'Update automatically every night at 3 AM': 'દરરોજ રાત્રે 3 વાગ્યે આપમેળે અપડેટ કરો',
+  'New versions will be installed every night at 3 AM': 'નવાં વર્ઝન દરરોજ રાત્રે 3 વાગ્યે ઇન્સ્ટોલ થશે',
+  'Nightly update switched off': 'રાત્રિનું અપડેટ બંધ કર્યું',
+  'At 3 AM the main PC looks for a new version and installs it by itself. Keep the main PC switched on at night. The database is backed up first. The other PCs offer the new version when their program starts.':
+      'રાત્રે 3 વાગ્યે મુખ્ય PC નવું વર્ઝન શોધે છે અને જાતે ઇન્સ્ટોલ કરે છે. રાત્રે મુખ્ય PC ચાલુ રાખો. પહેલાં ડેટાબેઝનો બેકઅપ લેવાય છે. બીજાં PC તેમનો પ્રોગ્રામ શરૂ થાય ત્યારે નવું વર્ઝન આપશે.',
+  'Set the update address first (hidden settings, App updates).':
+      'પહેલાં અપડેટનું સરનામું નાખો (છુપાયેલાં સેટિંગ્સ, App updates).',
   'Last checked': 'છેલ્લે તપાસ્યું',
   'Last update': 'છેલ્લું અપડેટ',
   'Open the download page': 'ડાઉનલોડ પેજ ખોલો',

@@ -96,6 +96,7 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('whatsapp', 'WhatsApp messages',
                                 '/admin/whatsapp'),
                             _navRow('ticket', 'Printers', '/admin/printers'),
+                            _navRow('grid', 'Shortcut keys', '/admin/shortcuts'),
                             _navRow('refresh', 'Version and updates',
                                 '/admin/updates'),
                             _navRow('whatsapp', 'WhatsApp bills',

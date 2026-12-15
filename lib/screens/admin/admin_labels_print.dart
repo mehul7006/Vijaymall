@@ -66,7 +66,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
   @override
   void initState() {
     super.initState();
-    _mode = _store.lastMode;
+    _mode = _store.lastMode ?? _direct;
     _store.addListener(_changed);
     _store.load().then((_) => _pickDefaultTemplate());
   }
@@ -84,12 +84,28 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
   void _pickDefaultTemplate() {
     if (!mounted || _store.templates.isEmpty) return;
     final last = _store.byId(_templateId ?? _store.lastTemplateId);
-    _templateId = (last ?? _store.templates.first).id;
+    _templateId = (last ?? _store.byId(LabelStore.roll3420) ?? _store.templates.first).id;
     _fixMode();
     setState(() {});
   }
 
   LabelTemplate? get _tpl => _store.byId(_templateId);
+
+  /// Rolls go straight to the label printer inside the Windows program.
+  static String get _direct => desktopAvailable ? 'TSPL' : 'PDF';
+
+  bool get _commands => _mode == 'TSPL' || _mode == 'ZPL' || _mode == 'ESCPOS';
+
+  void _choose(LabelTemplate t) => setState(() {
+        final wasSheet = _tpl?.isSheet ?? false;
+        _templateId = t.id;
+        _store.lastTemplateId = t.id;
+        _start = 1;
+        _result = null;
+        // back from an A4 sheet (always PDF) to a roll
+        if (wasSheet && !t.isSheet) _mode = _store.lastMode ?? _direct;
+        _fixMode();
+      });
 
   void _fixMode() {
     final t = _tpl;
@@ -192,12 +208,22 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
     }
     final t = _tpl!;
     final f = t.fields;
+    final direct = desktopAvailable && _commands;
+    if (direct && PrinterChoice.label.isEmpty) {
+      showToast(gt('Choose the label printer'), 'error');
+      go('/admin/printers');
+      return;
+    }
     _store.lastTemplateId = t.id;
-    _store.lastMode = _mode;
+    if (!t.isSheet) _store.lastMode = _mode;
     final body = <String, dynamic>{
       'templateId': t.id,
       'mode': _mode,
       if (t.isSheet) 'startPosition': _start,
+      if (_mode == 'TSPL' || _mode == 'ZPL') ...{
+        'offsetXMm': _store.moveX,
+        'offsetYMm': _store.moveY,
+      },
       if (_packedOn != null && f.packedOn) 'packedOn': labelDate(_packedOn!),
       if (_bestBefore != null && f.bestBefore)
         'bestBefore': labelDate(_bestBefore!),
@@ -219,6 +245,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         _busy = false;
       });
       if (_mode == 'PDF') _openPdf(r);
+      if (direct) await _sendToPrinter(r);
     } on ApiException catch (e) {
       if (!mounted) return;
       var msg = e.messageWithRef;
@@ -322,9 +349,15 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
   }
 
   Widget _templateCard() {
-    final list = _store.templates;
+    // the two rolls used in the shop come first, then as the server sorts them
+    const first = [LabelStore.roll3420, LabelStore.roll10050];
+    final list = [
+      for (final id in first)
+        if (_store.byId(id) case final t?) t,
+      ..._store.templates.where((t) => !first.contains(t.id)),
+    ];
     return CardPanel(
-      title: gt('Template'),
+      title: gt('Roll / sheet size'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -341,28 +374,64 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
                   onTap: () => _store.load(force: true).then((_) => _pickDefaultTemplate())),
             ])
           else
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final t in list)
-                AppChip('${t.name}  (${t.sizeText.split(' cell').first})',
-                    selected: t.id == _templateId, onTap: () {
-                  setState(() {
-                    _templateId = t.id;
-                    _start = 1;
-                    _result = null;
-                    _fixMode();
-                  });
-                }),
-            ]),
-          if (_fe['templateId'] == null && _tpl != null) ...[
-            const SizedBox(height: 8),
-            Text(
-                '${_tpl!.isSheet ? gt('A4 sheet') : gt('Thermal roll')} - ${_tpl!.barcodeType}',
-                style: labelText(12, FontWeight.w600, AppColors.ink3)),
-          ],
+            for (final (title, some) in [
+              ('Label roll', list.where((t) => !t.isSheet).toList()),
+              ('A4 sticker sheet', list.where((t) => t.isSheet).toList()),
+            ])
+              if (some.isNotEmpty) ...[
+                Text(gt(title), style: labelText(12.5, FontWeight.w800, AppColors.ink2)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 10, runSpacing: 10, children: [
+                  for (final t in some)
+                    _SizeOption(
+                        template: t,
+                        selected: t.id == _templateId,
+                        onTap: () => _choose(t)),
+                ]),
+                const SizedBox(height: 14),
+              ],
+          if (_tpl != null) Hint(_paperHint(_tpl!)),
         ],
       ),
     );
   }
+
+  /// What the chosen size means for the paper in the printer.
+  String _paperHint(LabelTemplate t) {
+    String mm(double v) => LabelTemplate.mm(v);
+    if (t.isSheet) {
+      return gt('Print at 100 percent on A4 paper, no "fit to page".');
+    }
+    final w = t.widthMm * t.columns + t.gapXMm * (t.columns - 1) + 2 * t.marginLeftMm;
+    final size = '${mm(w)} x ${mm(t.heightMm)} mm';
+    final left = t.columns > 1 && _total > 0 ? (t.columns - _total % t.columns) % t.columns : 0;
+    return [
+      if (_commands)
+        '${gt('The printer is set to this size by itself')}: $size.'
+      else
+        '${gt('In the print window choose the label printer and the paper size')} $size, ${gt('scale 100 percent.')}',
+      if (left > 0) '$left ${gt('stickers of the last row stay empty.')}',
+    ].join(' ');
+  }
+
+  Widget _move(String label, double value, ValueChanged<double> set) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(gt(label), style: labelText(13, FontWeight.w700, AppColors.ink2)),
+          IconButton(
+              tooltip: '-0.5 mm',
+              icon: const Icon(Icons.remove_circle_outline, size: 22),
+              onPressed: value <= -10 ? null : () => setState(() => set(value - .5))),
+          SizedBox(
+              width: 62,
+              child: Text('${value > 0 ? '+' : ''}${LabelTemplate.mm(value)} mm',
+                  textAlign: TextAlign.center, style: labelText(13, FontWeight.w800))),
+          IconButton(
+              tooltip: '+0.5 mm',
+              icon: const Icon(Icons.add_circle_outline, size: 22),
+              onPressed: value >= 10 ? null : () => setState(() => set(value + .5))),
+        ],
+      );
 
   Widget _itemsCard(BuildContext context) {
     final q = _search.trim().toLowerCase();
@@ -645,11 +714,31 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
           const SizedBox(height: 8),
           Hint(switch (_mode) {
             'PDF' => 'PDF opens in a new tab. Print it at 100 percent, no "fit to page".',
-            'TSPL' => 'TSC and most label printers. Commands are shown below to copy or save.',
-            'ZPL' => 'Zebra and compatible printers. Commands are shown below to copy or save.',
+            'TSPL' => desktopAvailable
+                ? 'Prints straight on the label printer (TSC, TVS, Godex and most others). Nothing comes out, or only text? Try ZPL.'
+                : 'TSC and most label printers. Commands are shown below to copy or save.',
+            'ZPL' => desktopAvailable
+                ? 'Prints straight on the label printer (Zebra and compatible).'
+                : 'Zebra and compatible printers. Commands are shown below to copy or save.',
             'ESCPOS' => 'Receipt-width printers (58 or 80 mm). Binary: save the file and send it unchanged.',
             _ => 'A preview of the label drawing, for printers driven by an app.',
           }),
+          if (!sheet && desktopAvailable && _mode == 'PDF')
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                  gt('For a roll choose TSPL. With PDF, Windows uses its own paper size and can spread one label over many stickers.'),
+                  style: labelText(12.5, FontWeight.w700, AppColors.red)),
+            ),
+          if (_mode == 'TSPL' || _mode == 'ZPL') ...[
+            const SizedBox(height: 10),
+            Text(gt('Print not in the middle of the sticker? Move it (this PC):'),
+                style: labelText(12.5, FontWeight.w700, AppColors.ink2)),
+            Wrap(spacing: 18, children: [
+              _move('Right / left', _store.moveX, (v) => _store.moveX = v),
+              _move('Down / up', _store.moveY, (v) => _store.moveY = v),
+            ]),
+          ],
           if (t != null && t.isMultiAcross)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -832,6 +921,102 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
           }),
     ];
   }
+}
+
+/// One size to choose: a round button, the short name the shop knows
+/// ("3420", "4 x 21 = 84") and a small drawing of the stickers.
+class _SizeOption extends StatelessWidget {
+  const _SizeOption({required this.template, required this.selected, required this.onTap});
+  final LabelTemplate template;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = template;
+    String mm(double v) => LabelTemplate.mm(v);
+    final short = t.isSheet
+        ? '${t.columns} x ${t.rows} = ${t.perPage}'
+        : '${t.widthMm.round()}${t.heightMm.round()}';
+    final size = '${mm(t.widthMm)} x ${mm(t.heightMm)} mm'
+        '${t.isSheet ? '' : ' · ${t.columns} ${gt('across')}'}';
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$short, $size',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: 168,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.redTint : AppColors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+                color: selected ? AppColors.red : AppColors.line, width: selected ? 2 : 1.5),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                  size: 20, color: selected ? AppColors.red : AppColors.ink3),
+              const SizedBox(width: 6),
+              Expanded(
+                  child: Text(short,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: labelText(15, FontWeight.w800))),
+            ]),
+            const SizedBox(height: 8),
+            SizedBox(
+                height: 58,
+                width: double.infinity,
+                child: CustomPaint(painter: _GridPainter(t))),
+            const SizedBox(height: 6),
+            Text(size, style: labelText(11.5, FontWeight.w700, AppColors.ink2)),
+            Text(t.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: labelText(11, FontWeight.w600, AppColors.ink3)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The stickers as they lie on the sheet, or two rows of the roll.
+class _GridPainter extends CustomPainter {
+  _GridPainter(this.t);
+  final LabelTemplate t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rows = t.isSheet ? t.rows : 2;
+    final line = Paint()
+      ..color = AppColors.ink3
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .8;
+    final gap = t.isSheet ? 1.0 : 3.0;
+    var w = (size.width - gap * (t.columns - 1)) / t.columns;
+    var h = (size.height - gap * (rows - 1)) / rows;
+    if (!t.isSheet) {
+      final s = [w / t.widthMm, h / t.heightMm].reduce((a, b) => a < b ? a : b);
+      w = t.widthMm * s;
+      h = t.heightMm * s;
+    }
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < t.columns; c++) {
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(Rect.fromLTWH(c * (w + gap), r * (h + gap), w, h),
+                Radius.circular(t.isSheet ? 1 : 2)),
+            line);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GridPainter old) => old.t.id != t.id;
 }
 
 /// Draws the JSON `elements` of one item at screen scale (millimetres to

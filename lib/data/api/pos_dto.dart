@@ -79,6 +79,9 @@ class PayChannelDto {
   bool get isMachine => (kind ?? '') == 'CARD_TERMINAL';
   bool get isManual => provider.toLowerCase() == 'manual';
 
+  /// A machine that gets the amount from the till and reports the result.
+  bool get takesAmount => isMachine && !isManual;
+
   String get label {
     final n = name.trim().isEmpty ? provider : name.trim();
     return terminalId == null || terminalId!.isEmpty ? n : '$n ($terminalId)';

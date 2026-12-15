@@ -17,6 +17,7 @@ import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/confirm.dart';
+import '../../widgets/controls.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
 import '../../widgets/version_widgets.dart';
@@ -151,6 +152,43 @@ class _AdminUpdatesScreenState extends State<AdminUpdatesScreen> {
       showToast(gt(e.message), 'error');
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _setNightly(bool on) async {
+    setState(() => _busy = true);
+    try {
+      final s = await UpdateApi.setNightly(on);
+      if (!mounted) return;
+      _adopt(s);
+      showToast(gt(on
+          ? 'New versions will be installed every night at 3 AM'
+          : 'Nightly update switched off'));
+    } on ApiException catch (e) {
+      showToast(gt(e.message), 'error');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Widget _nightly(UpdateStatus s) {
+    final usable = s.configured && s.canInstall;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(
+          child: Text(gt('Update automatically every night at 3 AM'),
+              style: _t(14, FontWeight.w800, AppColors.ink)),
+        ),
+        AppSwitch(
+            value: s.nightly,
+            disabled: _busy || !usable,
+            onChanged: _setNightly),
+      ]),
+      const SizedBox(height: 6),
+      Hint(gt(usable
+          ? 'At 3 AM the main PC looks for a new version and installs it by itself. Keep the main PC switched on at night. The database is backed up first. The other PCs offer the new version when their program starts.'
+          : !s.configured
+              ? 'Set the update address first (hidden settings, App updates).'
+              : 'This server was not set up by the Windows Setup program, so it cannot update itself.')),
+    ]);
   }
 
   Future<void> _changeMaster() async {
@@ -310,6 +348,9 @@ class _AdminUpdatesScreenState extends State<AdminUpdatesScreen> {
                         ),
                         const SizedBox(height: 12),
                         CardPanel(title: gt('App updates'), child: _update(s)),
+                        const SizedBox(height: 12),
+                        CardPanel(
+                            title: gt('Automatic update'), child: _nightly(s)),
                         const SizedBox(height: 12),
                         CardPanel(title: gt('Master password'), child: _master()),
                       ]),

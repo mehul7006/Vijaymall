@@ -6,6 +6,10 @@ import 'package:flutter/material.dart' hide Stepper;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../data/loose_item.dart';
+import '../../data/scanner.dart';
+import '../../data/shortcut_hub.dart';
+import '../../data/shortcuts.dart';
 import '../../data/api/api_client.dart' show newIdempotencyKey;
 import '../../data/api/api_exception.dart';
 import '../../data/api/dto.dart';
@@ -33,6 +37,7 @@ import '../../widgets/toast.dart';
 import '../../state/gu_strings.dart';
 import 'pos_extras.dart';
 import 'pos_offline_ui.dart';
+import 'pos_shortcuts.dart';
 import 'pos_terminal.dart';
 
 /// `#/admin/pos` — the counter till.
@@ -56,7 +61,6 @@ class _PosBody extends StatefulWidget {
 }
 
 class _PosBodyState extends State<_PosBody> {
-  final _barcode = TextEditingController();
   final _search = TextEditingController();
   final _mobile = TextEditingController();
   final _coupon = TextEditingController();
@@ -100,6 +104,41 @@ class _PosBodyState extends State<_PosBody> {
   /// search result.
   final Map<String, PosProductDto> _known = {};
 
+  /// The barcode scanner works on the whole page, wherever the cursor is.
+  late final _scanner = BarcodeScannerListener(
+      onScan: _onScan, active: _scannerActive);
+  final _searchFocus = FocusNode();
+  final _mobileFocus = FocusNode();
+  final _couponFocus = FocusNode();
+  final _qtyAsk = _Ask();
+
+  /// Scans are put on the bill one after the other, in the order they came.
+  Future<void> _scans = Future.value();
+
+  /// The open receipt window of the finished sale: a scan closes it.
+  BuildContext? _receiptCtx;
+
+  bool _scannerActive() =>
+      mounted &&
+      ((ModalRoute.of(context)?.isCurrent ?? true) || (_receiptCtx?.mounted ?? false));
+
+  void _onScan(String code) {
+    final sheet = _receiptCtx;
+    _receiptCtx = null;
+    if (sheet != null && sheet.mounted) Navigator.of(sheet).pop();
+    _scans = _scans.then((_) async {
+      // the payment of the last bill is just being saved
+      for (var i = 0; _busy && mounted && i < 300; i++) {
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
+      if (!mounted || _busy) return;
+      _debounce?.cancel();
+      _nextSale(); // a scan after "Sale complete" starts the next bill
+      setState(() => _scanMsg = '');
+      await _searchEnter(StateScope.read(context), scanned: code);
+    }).catchError((_) {});
+  }
+
   /// Credit panel: the customer behind the typed mobile, as last looked up
   /// (`GET /pos/credit/account`). [_credStatus] 404 = number new to the shop.
   CreditAccountDto? _credAcc;
@@ -126,6 +165,9 @@ class _PosBodyState extends State<_PosBody> {
     final state = StateScope.read(context);
     final off = PosOffline.instance..init();
     off.addListener(_onOfflineChanged);
+    _scanner.start();
+    ShortcutHub.instance.add(_onKey);
+    ShopKeys.instance.addListener(_keysChanged);
     off.startWatch();
     if (off.offline && off.hasCatalogue) state.posProducts = off.products;
     state.posLoadProducts();
@@ -155,10 +197,262 @@ class _PosBodyState extends State<_PosBody> {
         } else if (of.length == 1) {
           _chosen[m] = of.first.moneyAccountId ?? '';
         } else {
-          _chosen.remove(m);
+          // several and no shop default: the machine that takes the amount
+          // by itself is the one to use
+          final auto = of.where((c) => c.takesAmount).toList();
+          if (auto.length == 1) {
+            _chosen[m] = auto.first.moneyAccountId ?? '';
+          } else {
+            _chosen.remove(m);
+          }
         }
       }
     });
+  }
+
+  /// The server said the card machine is not set up yet: do not try it again
+  /// by itself on every bill.
+  bool _machineNotReady = false;
+
+  /// Whether the amount goes to the machine (Paytm) for the chosen way to pay.
+  bool get _sendsToMachine {
+    final mode = normalizePayMode(_payMode);
+    return (mode == 'CARD' || mode == 'UPI') &&
+        !_machineNotReady &&
+        !PosOffline.instance.offline &&
+        (_channelOf(mode)?.takesAmount ?? false);
+  }
+
+  /// Card or UPI was chosen: the amount goes to the machine without another
+  /// press (switch on the Paytm machines page, per PC).
+  Future<void> _autoMachine(AppState state) async {
+    if (!_sendsToMachine || !posMachineAuto() || _busy || _items.isEmpty) return;
+    if (_machineBusy()) return;
+    if (_mobileBad) {
+      showToast(gt('Enter a 10-digit mobile number, or clear the box. It is optional unless you sell on credit or use a coupon.'), 'error');
+      return;
+    }
+    final mode = _payMode;
+    // the price must be of exactly what is on the bill now
+    await _quote(state);
+    if (!mounted || _payMode != mode || _busy || _machineBusy()) return;
+    if (state.posBill == null || _outstanding(state.posBill) <= 0) return;
+    if (_capToStock(state).isNotEmpty) {
+      setState(() {});
+      unawaited(_quote(state));
+      showToast(gt('The ticket now shows what is in stock. Check it and press Charge again.'), 'error');
+      return;
+    }
+    await _takeOnMachine(state);
+  }
+
+  // -------------------------------------------------------------------------
+  // Shortcut keys (Settings, Shortcut keys)
+  // -------------------------------------------------------------------------
+
+  void _keysChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// The open cash window, and what its Done button does.
+  BuildContext? _cashCtx;
+  VoidCallback? _cashDone;
+
+  /// A quantity that was typed and is being checked against the stock.
+  Future<void> _qtyWork = Future.value();
+
+  /// True when the key belongs to the till, also when it can do nothing now.
+  bool _onKey(String combo) {
+    if (!mounted) return false;
+    final a = ShopKeys.instance.actionOf(combo);
+    if (a == null) return false;
+    final free = ModalRoute.of(context)?.isCurrent ?? true;
+    if (a.route != null) {
+      if (!free) return true; // a window is open: finish that first
+      if (_items.isNotEmpty || _busy || _machineBusy()) {
+        showToast(gt('A bill is open. Finish, hold or clear it before you leave this page.'), 'error');
+        return true;
+      }
+      return false; // the app opens the page
+    }
+    if (_busy) return true;
+    if (!free) {
+      final cash = _cashCtx;
+      final receipt = _receiptCtx;
+      if (cash != null && cash.mounted) {
+        if (a.id == 'pos.charge') {
+          _cashDone?.call();
+          return true;
+        }
+        // the customer wants to pay another way after all
+        if (!const ['pos.upi', 'pos.card', 'pos.credit'].contains(a.id)) return true;
+        Navigator.of(cash).pop();
+      } else if (receipt != null && receipt.mounted) {
+        if (a.id == 'pos.print') return true;
+        _receiptCtx = null;
+        Navigator.of(receipt).pop();
+      } else {
+        return true;
+      }
+    }
+    unawaited(_runKey(StateScope.read(context), a.id));
+    return true;
+  }
+
+  Future<void> _runKey(AppState state, String id) async {
+    // a quantity still in its box goes on the bill first
+    FocusManager.instance.primaryFocus?.unfocus();
+    await Future.delayed(const Duration(milliseconds: 30));
+    await _qtyWork;
+    if (!mounted || _busy) return;
+    final empty = _items.isEmpty;
+    final last = _items.length - 1;
+    void focus(FocusNode n) {
+      n.requestFocus();
+      // bring the box into view on a small screen
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = n.context;
+        if (c != null && c.mounted) unawaited(Scrollable.ensureVisible(c, alignment: .5));
+      });
+    }
+
+    if (_done != null && !const ['pos.print', 'pos.find', 'pos.repay', 'pos.day', 'pos.keys'].contains(id)) {
+      _nextSale();
+      if (id == 'pos.next') return focus(_searchFocus);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+    const needsItem = [
+      'pos.charge', 'pos.machine', 'pos.upiQr', 'pos.qty', 'pos.plus', 'pos.minus', 'pos.remove',
+      'pos.discount', 'pos.hold', 'pos.clear' //
+    ];
+    if (empty && needsItem.contains(id)) {
+      showToast(gt('The bill is empty. Scan an item first.'), 'error');
+      return;
+    }
+    switch (id) {
+      case 'pos.cash':
+        _choosePay(state, 'CASH');
+      case 'pos.upi':
+        _choosePay(state, 'UPI');
+      case 'pos.card':
+        _choosePay(state, 'CARD');
+      case 'pos.credit':
+        _choosePay(state, 'CREDIT');
+      case 'pos.charge':
+        await _quote(state);
+        if (mounted && !_busy) await _charge(state);
+      case 'pos.machine':
+        final m = normalizePayMode(_payMode);
+        if (m != 'CARD' && m != 'UPI') setState(() => _payMode = 'CARD');
+        if (!_machineBusy() && !(_channelOf(normalizePayMode(_payMode))?.isMachine ?? false)) {
+          showToast(gt('No card machine is set for this way to pay.'), 'error');
+          return;
+        }
+        await _quote(state);
+        if (mounted && !_busy) await _takeOnMachine(state);
+      case 'pos.upiQr':
+        setState(() => _payMode = 'UPI');
+        await _quote(state);
+        final bill = state.posBill;
+        if (mounted && bill != null && _outstanding(bill) > 0) await _upiSheet(state, _outstanding(bill));
+      case 'pos.split':
+        if (_splits.isEmpty) setState(() => _splitOpen = !_splitOpen);
+      case 'pos.search':
+        focus(_searchFocus);
+      case 'pos.mobile':
+        focus(_mobileFocus);
+      case 'pos.coupon':
+        focus(_couponFocus);
+      case 'pos.qty':
+        _qtyAsk.now();
+      case 'pos.plus' || 'pos.minus':
+        final line = _items[last];
+        final pid = '${line['productId']}';
+        final weighed = (_known[pid] ?? state.posProducts.where((p) => p.productId == pid).firstOrNull)?.soldBy == 'WEIGHT';
+        final step = (weighed ? 100 : 1) * (id == 'pos.plus' ? 1 : -1);
+        _setQty(state, last, ((line['qty'] as num?)?.toInt() ?? 1) + step);
+      case 'pos.remove':
+        _setQty(state, last, 0);
+      case 'pos.discount':
+        setState(() {
+          _discOpen = !_discOpen;
+          _discErr = null;
+        });
+      case 'pos.hold':
+        await _park(state);
+      case 'pos.holds':
+        _openHolds(state);
+      case 'pos.clear':
+        _clear(state);
+      case 'pos.print':
+        final sale = _done ?? _lastSale;
+        if (sale == null) {
+          showToast(gt('No bill was made on this page yet. Use Find old bill.'), 'error');
+        } else {
+          await _receiptSheet(state, sale);
+        }
+      case 'pos.find':
+        await showPosReturnSheet(context);
+      case 'pos.repay':
+        await showPosCollectCreditSheet(context);
+      case 'pos.day':
+        await _daySheet(state);
+      case 'pos.keys':
+        await showShortcutList(context);
+    }
+  }
+
+  /// The bill before this one, for the receipt key after the next sale began.
+  SaleRecordDto? _lastSale;
+  Map<String, dynamic>? _lastEntry;
+
+  void _nextSale() {
+    if (_done != null) {
+      _lastSale = _done;
+      _lastEntry = _doneEntry;
+    }
+    setState(() {
+      _done = null;
+      _doneEntry = null;
+    });
+  }
+
+  /// [text] with the key of [id] behind it, on a screen that has a keyboard.
+  String _withKey(String text, String id) {
+    final k = ShopKeys.instance.keyOf(id);
+    return k.isEmpty || !showKeyHints(context) ? text : '$text ($k)';
+  }
+
+  void _choosePay(AppState state, String m) {
+    setState(() {
+      _payMode = m;
+      _amount.clear();
+    });
+    if (m == 'CREDIT') unawaited(_refreshCredit(state));
+    if (m == 'UPI' || m == 'CARD') unawaited(_autoMachine(state));
+    if (m == 'CASH') unawaited(_takeCash(state));
+  }
+
+  /// The parked bills: from the server, or from this device while offline.
+  void _openHolds(AppState state) {
+    if (!PosOffline.instance.offline) {
+      if (state.posHolds.isEmpty) {
+        showToast(gt('No bill is on hold.'));
+      } else {
+        unawaited(_holdsSheet(state));
+      }
+      return;
+    }
+    unawaited(showLocalHoldsSheet(context, (items, mobile) {
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(items);
+        _mobile.text = mobile ?? '';
+      });
+      _quote(state);
+    }));
   }
 
   static const _kMachineKey = 'vsm.pos.machine';
@@ -315,10 +609,16 @@ class _PosBodyState extends State<_PosBody> {
 
   @override
   void dispose() {
+    _scanner.stop();
+    ShortcutHub.instance.remove(_onKey);
+    ShopKeys.instance.removeListener(_keysChanged);
+    _searchFocus.dispose();
+    _mobileFocus.dispose();
+    _couponFocus.dispose();
+    _qtyAsk.dispose();
     PosOffline.instance.removeListener(_onOfflineChanged);
     PosOffline.instance.stopWatch();
     _debounce?.cancel();
-    _barcode.dispose();
     _search.dispose();
     _mobile.dispose();
     _coupon.dispose();
@@ -424,13 +724,23 @@ class _PosBodyState extends State<_PosBody> {
     _quote(state);
   }
 
-  /// Weight prompt for a loose (weighed) item, in grams (1..100000).
+  /// Weight prompt for a loose (weighed) item, typed in the unit the admin
+  /// chose for it (kg or g); answers grams (1..100000).
   Future<int?> _askGrams(PosProductDto p) {
     final ctrl = TextEditingController();
+    void done(BuildContext ctx) {
+      final g = gramsTyped(ctrl.text, p.unit);
+      if (g == null) {
+        showToast(gt('Type a weight from 1 g to 100 kg'), 'error');
+        return;
+      }
+      Navigator.of(ctx).pop(g);
+    }
+
     return showAppSheet<int>(
       context: context,
       title: _label(p),
-      sub: 'Enter the weight in grams · ${_rs(p.pricePaise)} per kg',
+      sub: '${gt('Enter the weight in')} ${weightSuffix(p.unit)} · ${_rs(p.pricePaise)} ${gt(_per(p.unit))}',
       builder: (ctx) => Padding(
         padding: EdgeInsets.fromLTRB(
             20, 6, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
@@ -439,31 +749,47 @@ class _PosBodyState extends State<_PosBody> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AppField(
-              label: 'Weight (g)',
+              label: '${gt('Weight')} (${weightSuffix(p.unit)})',
               controller: ctrl,
               numeric: true,
-              placeholder: 'e.g. 750',
+              placeholder: typedInKg(p.unit) ? 'e.g. 1.25' : 'e.g. 750',
               autofocus: true,
+              onEditingComplete: () => done(ctx),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
+            // what will be billed, so that a kg / gram mix-up is seen at once
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: ctrl,
+              builder: (_, v, __) {
+                final g = gramsTyped(v.text, p.unit);
+                return Text(
+                    g == null
+                        ? ' '
+                        : '${_weight(g, p.unit)} = ${_rs((p.pricePaise * g + 500) ~/ 1000)}',
+                    style: const TextStyle(
+                        fontFamily: AppTheme.uiFont,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink));
+              },
+            ),
+            const SizedBox(height: 10),
             AppButton(
               'Add to ticket',
               block: true,
-              onTap: () {
-                final bad = Validators.whole(ctrl.text,
-                    label: gt('Weight'), required: true, min: 1, max: 100000);
-                if (bad != null) {
-                  showToast(gt(bad), 'error');
-                  return;
-                }
-                Navigator.of(ctx).pop(int.parse(ctrl.text.trim()));
-              },
+              onTap: () => done(ctx),
             ),
           ],
         ),
       ),
     );
   }
+
+  static String _per(String? unit) =>
+      weightSuffix(unit) == 'litre' || weightSuffix(unit) == 'ml' ? 'per litre' : 'per kg';
+
+  String _weight(int grams, String? unit) =>
+      _per(unit) == 'per kg' ? _kg(grams) : '${weightText(grams, unit)} ${weightSuffix(unit)}';
 
   /// Applies a typed quantity: live backend stock check, cap, re-quote.
   Future<void> _commitQty(AppState state, int index, int v) async {
@@ -601,7 +927,7 @@ class _PosBodyState extends State<_PosBody> {
 
   LocalQuote? _localQuote;
 
-  void _quote(AppState state) {
+  Future<void> _quote(AppState state) async {
     _lastQuotedMobile = _mobileOrNull;
     if (PosOffline.instance.offline) {
       // Priced on the device with the server's rules (no coupon/coins).
@@ -618,7 +944,7 @@ class _PosBodyState extends State<_PosBody> {
       return;
     }
     _localQuote = null;
-    state.posQuote(
+    await state.posQuote(
       List.of(_items),
       mobile: _mobileOrNull,
       coupon: _coupon.text.trim().isEmpty ? null : _coupon.text.trim(),
@@ -640,9 +966,12 @@ class _PosBodyState extends State<_PosBody> {
 
   /// Enter in the search box: an exact barcode adds the item straight away
   /// (`GET /pos/barcode/{code}`); anything else just searches the catalog.
-  Future<void> _searchEnter(AppState state) async {
-    final q = _search.text.trim();
+  Future<void> _searchEnter(AppState state, {String? scanned}) async {
+    final q = scanned ?? _search.text.trim();
     if (q.isEmpty) return;
+    _debounce?.cancel();
+    // an unknown code stays in the box, so that it can be read
+    if (scanned != null) _search.text = scanned;
     state.apiLastError = null;
     if (PosOffline.instance.offline) {
       final ls = PosOffline.instance.scanLocal(q);
@@ -658,9 +987,10 @@ class _PosBodyState extends State<_PosBody> {
         return;
       }
       if (ls.error != null) showToast(gt(ls.error!), 'error');
-      if (_visible(state).isEmpty) {
+      if (scanned != null || _visible(state).isEmpty) {
         setState(() => _scanMsg =
             '${gt('No product found for')} “$q”. ${gt('Check the barcode or search by name.')}');
+        if (scanned != null && ls.error == null) showToast(_scanMsg, 'error');
       }
       return;
     }
@@ -676,14 +1006,30 @@ class _PosBodyState extends State<_PosBody> {
     }
     // A readable 400 (bad check digit, "weighed item: enter the weight") is
     // worth showing; a plain 404 just falls through to the name search.
-    if (state.apiLastError != null && RegExp(r'^[0-9A-Za-z-]{4,32}$').hasMatch(q)) {
-      showToast(state.apiLastError!, 'error');
-    }
+    final reason = state.posScanReason;
     await state.posLoadProducts(q: q);
     if (!mounted) return;
-    if (_visible(state).isEmpty) {
+    // The code (or item number) of a loose item carries no weight: ask for it.
+    final exact = state.posProducts
+        .where((p) =>
+            p.barcodes.any((c) => c.toUpperCase() == q.toUpperCase()) ||
+            (p.plu ?? '').isNotEmpty && p.plu == q)
+        .toList();
+    if (exact.length != 1 && reason != null && RegExp(r'^[0-9A-Za-z-]{4,32}$').hasMatch(q)) {
+      showToast(reason, 'error');
+    }
+    if (exact.length == 1) {
+      _search.clear();
+      await _add(state, exact.first);
+      state.posLoadProducts();
+      if (exact.first.soldBy != 'WEIGHT') _announceAdded(exact.first, 1);
+      return;
+    }
+    if (scanned != null || _visible(state).isEmpty) {
       setState(() => _scanMsg =
           '${gt('No product found for')} “$q”. ${gt('Check the barcode or search by name.')}');
+      // the cashier looks at the goods, not at the screen
+      if (scanned != null && reason == null && state.apiLastError == null) showToast(_scanMsg, 'error');
     }
   }
 
@@ -1089,6 +1435,15 @@ class _PosBodyState extends State<_PosBody> {
           'error');
       return;
     }
+    // Card / UPI on the Paytm machine: Charge sends the amount there first.
+    // A typed reference means the money was already taken another way.
+    if (_sendsToMachine &&
+        _machine?.session?.paid != true &&
+        _outstanding(bill) > 0 &&
+        _reference.text.trim().isEmpty) {
+      await _takeOnMachine(state);
+      return;
+    }
     final (line, err) = _lineFromForm(_outstanding(bill));
     if (line == null) {
       showToast(err!, 'error');
@@ -1313,7 +1668,7 @@ class _PosBodyState extends State<_PosBody> {
     final w = posReceiptWidth();
     final (r, _) = await posTry((api) => api.getReceipt(id, width: w));
     if (!mounted || r == null) return;
-    if (!await printReceipt(r.text,
+    if (!await printReceiptDto(r,
         width: w, title: sale.invoiceNo ?? 'Receipt', auto: true)) {
       showToast(gt('Could not print by itself. Use the Receipt button to print.'), 'error');
     }
@@ -1379,18 +1734,35 @@ class _PosBodyState extends State<_PosBody> {
     });
     state.posBill = null;
     showToast(gt('Saved on this device. It will be sent when the connection is back.'));
+    unawaited(_autoPrintOffline(state, entry));
+  }
+
+  /// The offline twin of [_autoPrintSlip].
+  Future<void> _autoPrintOffline(AppState state, Map<String, dynamic> entry) async {
+    if (!kIsWeb || !(state.posShop?.autoPrintPaymentSlip ?? true)) return;
+    final w = posReceiptWidth();
+    if (!await printReceiptDto(
+        ReceiptDto(
+            width: w,
+            text: PosOffline.instance.receiptText(entry, w),
+            bill: PosOffline.instance.printedBill(entry, cashier: state.userName)),
+        width: w, title: 'Receipt', auto: true)) {
+      showToast(gt('Could not print by itself. Use the Receipt button to print.'), 'error');
+    }
   }
 
   Map<String, dynamic>? _doneEntry;
 
   Future<void> _receiptSheet(AppState state, SaleRecordDto sale) async {
-    final entry = _doneEntry;
+    final entry = identical(sale, _done) ? _doneEntry : _lastEntry;
     final id = sale.id;
     showAppSheet(
       context: context,
       title: entry != null ? gt('Temporary receipt') : gt('Sale complete'),
       sub: sale.invoiceNo ?? '',
-      builder: (ctx) => Padding(
+      builder: (ctx) {
+        _receiptCtx = ctx;
+        return Padding(
         padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1402,7 +1774,9 @@ class _PosBodyState extends State<_PosBody> {
                 if (entry != null) {
                   return ReceiptDto(
                       width: w,
-                      text: PosOffline.instance.receiptText(entry, w));
+                      text: PosOffline.instance.receiptText(entry, w),
+                      bill: PosOffline.instance.printedBill(entry,
+                          cashier: state.userName));
                 }
                 if (id == null) return null;
                 final (r, _) =
@@ -1429,7 +1803,8 @@ class _PosBodyState extends State<_PosBody> {
             ),
           ],
         ),
-      ),
+      );
+      },
     );
   }
 
@@ -2048,15 +2423,21 @@ class _PosBodyState extends State<_PosBody> {
   Widget _scanField(AppState state) {
     return TextField(
       controller: _search,
+      focusNode: _searchFocus,
       autofocus: true,
       textInputAction: TextInputAction.done,
+      // keep the cursor here after Enter, ready for the next code
+      onEditingComplete: () {},
       style: const TextStyle(
           fontFamily: AppTheme.uiFont, fontSize: 18, color: AppColors.ink),
       onChanged: (_) {
         _scanMsg = '';
         _onSearchChanged(state);
       },
-      onSubmitted: (_) => unawaited(_searchEnter(state)),
+      onSubmitted: (_) {
+        _searchFocus.requestFocus();
+        unawaited(_searchEnter(state));
+      },
       decoration: InputDecoration(
         hintText: gt('Scan barcode or type a name, then press Enter'),
         hintStyle: const TextStyle(
@@ -2304,7 +2685,7 @@ class _PosBodyState extends State<_PosBody> {
                       fontSize: 22,
                       color: AppColors.ink)),
               Wrap(spacing: 8, children: [
-                AppButton(gt('Hold'),
+                AppButton(_withKey(gt('Hold'), 'pos.hold'),
                     size: BtnSize.sm,
                     variant: BtnVariant.secondary,
                     disabled: empty,
@@ -2314,19 +2695,9 @@ class _PosBodyState extends State<_PosBody> {
                     size: BtnSize.sm,
                     variant: BtnVariant.secondary,
                     disabled: !PosOffline.instance.offline && state.posHolds.isEmpty,
-                    onTap: PosOffline.instance.offline
-                        ? () => unawaited(showLocalHoldsSheet(context, (items, mobile) {
-                              setState(() {
-                                _items
-                                  ..clear()
-                                  ..addAll(items);
-                                _mobile.text = mobile ?? '';
-                              });
-                              _quote(state);
-                            }))
-                        : (state.posHolds.isEmpty
-                            ? null
-                            : () => unawaited(_holdsSheet(state)))),
+                    onTap: !PosOffline.instance.offline && state.posHolds.isEmpty
+                        ? null
+                        : () => _openHolds(state)),
                 AppButton(gt('Clear'),
                     size: BtnSize.sm,
                     variant: BtnVariant.secondary,
@@ -2346,6 +2717,7 @@ class _PosBodyState extends State<_PosBody> {
                 child: AppField(
                   label: gt('Customer mobile (optional)'),
                   controller: _mobile,
+                  focusNode: _mobileFocus,
                   numeric: true,
                   maxLength: 10,
                   placeholder: gt('10-digit number for coins or credit'),
@@ -2373,6 +2745,7 @@ class _PosBodyState extends State<_PosBody> {
                 child: AppField(
                   label: gt('Coupon'),
                   controller: _coupon,
+                  focusNode: _couponFocus,
                   uppercase: true,
                   maxLength: 30,
                   placeholder: gt('Optional'),
@@ -2538,7 +2911,7 @@ class _PosBodyState extends State<_PosBody> {
             child: AppButton(
               bill == null && _items.isNotEmpty
                   ? gt('Pricing…')
-                  : '${gt('Charge')} ${bill == null ? '' : _rs(due)}',
+                  : _withKey('${gt('Charge')} ${bill == null ? '' : _rs(due)}', 'pos.charge'),
               block: true,
               size: BtnSize.lg,
               loading: _busy,
@@ -2563,6 +2936,11 @@ class _PosBodyState extends State<_PosBody> {
                   size: BtnSize.sm,
                   variant: BtnVariant.secondary,
                   onTap: () => _daySheet(state)),
+              if (showKeyHints(context))
+                AppButton(_withKey(gt('Shortcut keys'), 'pos.keys'),
+                    size: BtnSize.sm,
+                    variant: BtnVariant.secondary,
+                    onTap: () => unawaited(showShortcutList(context))),
             ],
           ),
         ],
@@ -2804,6 +3182,7 @@ class _PosBodyState extends State<_PosBody> {
 
   Widget _payBtn(AppState state, String m) {
     final on = normalizePayMode(_payMode) == m;
+    final key = showKeyHints(context) ? ShopKeys.instance.keyOf('pos.${m.toLowerCase()}') : '';
     final label = switch (m) {
       'CASH' => gt('Cash'),
       'UPI' => 'UPI',
@@ -2814,13 +3193,7 @@ class _PosBodyState extends State<_PosBody> {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _payMode = m;
-            _amount.clear();
-          });
-          if (m == 'CREDIT') unawaited(_refreshCredit(state));
-        },
+        onTap: () => _choosePay(state, m),
         child: Semantics(
           button: true,
           selected: on,
@@ -2833,12 +3206,24 @@ class _PosBodyState extends State<_PosBody> {
               border: Border.all(
                   color: on ? SectionPalette.sales.accent : _line2, width: 1.5),
             ),
-            child: Text(label,
-                style: TextStyle(
-                    fontFamily: AppTheme.uiFont,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    color: on ? SectionPalette.sales.accent : AppColors.ink2)),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(label,
+                  style: TextStyle(
+                      fontFamily: AppTheme.uiFont,
+                      fontSize: 16,
+                      height: 1.2,
+                      fontWeight: FontWeight.w800,
+                      color: on ? SectionPalette.sales.accent : AppColors.ink2)),
+              if (key.isNotEmpty)
+                Text(key,
+                    maxLines: 1,
+                    style: const TextStyle(
+                        fontFamily: AppTheme.uiFont,
+                        fontSize: 11.5,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink2)),
+            ]),
           ),
         ),
       ),
@@ -2914,7 +3299,9 @@ class _PosBodyState extends State<_PosBody> {
       kids.add(Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Text(
-            gt('Needs the internet. Without it, type the slip reference below instead.'),
+            gt(ch != null && ch.isManual && !live
+                ? notConnectedText
+                : 'Needs the internet. Without it, type the slip reference below instead.'),
             style: lab.copyWith(fontWeight: FontWeight.w500)),
       ));
     }
@@ -2995,6 +3382,7 @@ class _PosBodyState extends State<_PosBody> {
     }
     final used = await showPosTerminalSheet(context, holder: h, amountPaise: amt);
     if (!mounted) return;
+    if (h.notSetUp) _machineNotReady = true;
     final sess = h.session;
     setState(() {
       // Nothing live (never started, declined, cancelled, voided): forget it.
@@ -3019,6 +3407,126 @@ class _PosBodyState extends State<_PosBody> {
     if (v.trim().isEmpty) return null;
     final e = Validators.rupees(v, label: label, min: 0.01, max: 1000000);
     return e == null ? null : gt(e);
+  }
+
+  bool _cashOpen = false;
+
+  /// Cash was pressed: asks how much the customer gave, shows what to give
+  /// back, and Enter or Done saves and prints the bill.
+  Future<void> _takeCash(AppState state) async {
+    await _qtyWork;
+    if (!mounted || _cashOpen || _busy || _items.isEmpty || _machineBusy()) return;
+    _cashOpen = true;
+    try {
+      // the price must be of exactly what is on the bill now
+      await _quote(state);
+      if (!mounted || _busy || normalizePayMode(_payMode) != 'CASH') return;
+      final bill = state.posBill;
+      if (bill == null || _outstanding(bill) <= 0) return;
+      final given = await _askCash(_cashDue(bill));
+      _cashCtx = null;
+      _cashDone = null;
+      if (given == null || !mounted) return;
+      setState(() => _tendered.text = given);
+      await _charge(state);
+    } finally {
+      _cashOpen = false;
+    }
+  }
+
+  /// The amount received in rupees as text (nothing typed = exact), or null
+  /// when the window was closed.
+  Future<String?> _askCash(int due) {
+    final ctrl = TextEditingController();
+    final exact = due % 100 == 0 ? '${due ~/ 100}' : (due / 100).toStringAsFixed(2);
+    // the next round amounts a customer is likely to hand over
+    final notes = <int>{
+      for (final n in const [10, 50, 100, 500, 2000]) (due / (n * 100)).ceil() * n,
+    }.where((r) => r * 100 > due).take(4).toList();
+    var tried = false;
+    return showAppSheet<String>(
+      context: context,
+      title: gt('Cash payment'),
+      sub: '${gt('Bill amount')} ${_rs(due)}',
+      builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+        final text = ctrl.text.trim();
+        final got = text.isEmpty ? due : ((double.tryParse(text) ?? -1) * 100).round();
+        final bad = Validators.rupees(text, label: gt('Cash received'), min: 0.01, max: 1000000);
+        final back = bad == null ? got - due : -1;
+        void done() {
+          if (bad != null || back < 0) {
+            set(() => tried = true);
+            return;
+          }
+          Navigator.of(ctx).pop(text.isEmpty ? exact : text);
+        }
+
+        _cashCtx = ctx;
+        _cashDone = done;
+
+        TextStyle style(double size, Color color) => TextStyle(
+            fontFamily: AppTheme.uiFont,
+            fontSize: size,
+            fontWeight: FontWeight.w800,
+            color: color);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20, 6, 20, 24 + MediaQuery.of(ctx).viewInsets.bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AppField(
+                label: gt('Amount received (₹)'),
+                controller: ctrl,
+                numeric: true,
+                autofocus: true,
+                placeholder: exact,
+                error: bad != null
+                    ? gt(bad)
+                    : tried && back < 0
+                        ? '${gt('Short by')} ${_rs(-back)}'
+                        : null,
+                onChanged: (_) => set(() => tried = false),
+                onEditingComplete: done,
+              ),
+              const SizedBox(height: 10),
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final (label, value) in [
+                  (gt('Exact'), exact),
+                  for (final n in notes) (_rs(n * 100), '$n'),
+                ])
+                  AppButton(label,
+                      size: BtnSize.sm,
+                      variant: BtnVariant.secondary,
+                      onTap: () => set(() {
+                            tried = false;
+                            ctrl.value = TextEditingValue(
+                                text: value,
+                                selection: TextSelection.collapsed(offset: value.length));
+                          })),
+              ]),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                decoration: BoxDecoration(
+                  color: back < 0 ? AppColors.redTint : AppColors.greenTint,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(children: [
+                  Expanded(
+                      child: Text(gt(back < 0 ? 'Short by' : 'Return to customer'),
+                          style: style(16, AppColors.ink))),
+                  Text(bad != null ? '–' : _rs(back.abs()),
+                      style: style(30, back < 0 ? AppColors.red3 : AppColors.ink)),
+                ]),
+              ),
+              const SizedBox(height: 14),
+              AppButton(gt('Done and print bill'), block: true, onTap: done),
+            ],
+          ),
+        );
+      }),
+    );
   }
 
   Widget _cashBlock(PosBillViewDto? bill) {
@@ -3292,13 +3800,10 @@ class _PosBodyState extends State<_PosBody> {
         const SizedBox(height: 14),
         SizedBox(
           height: 64,
-          child: AppButton(gt('Start next sale'),
+          child: AppButton(_withKey(gt('Start next sale'), 'pos.next'),
               block: true,
               size: BtnSize.lg,
-              onTap: () => setState(() {
-                _done = null;
-                _doneEntry = null;
-              })),
+              onTap: _nextSale),
         ),
       ],
     );
@@ -3428,8 +3933,11 @@ class _PosBodyState extends State<_PosBody> {
               key: ValueKey('qty-${_items[i]['productId']}-$i'),
               qty: qty,
               weighed: weighed,
+              unit: known?.unit,
               line: _line2,
-              onCommit: (v) => unawaited(_commitQty(state, i, v)),
+              ask: _qtyAsk,
+              last: i == _items.length - 1,
+              onCommit: (v) => _qtyWork = _commitQty(state, i, v).catchError((_) {}),
             ),
           ),
           qbtn('+', () => _setQty(state, i, qty + step), '${gt('More')} $name'),
@@ -3515,6 +4023,11 @@ class _PosBodyState extends State<_PosBody> {
   }
 }
 
+/// Tells its listeners once that something was asked for.
+class _Ask extends ChangeNotifier {
+  void now() => notifyListeners();
+}
+
 /// Inline quantity box on a ticket line: the cashier types the number (e.g.
 /// 100) and presses Enter or leaves the box; no repeated scans or taps.
 class _QtyBox extends StatefulWidget {
@@ -3522,11 +4035,21 @@ class _QtyBox extends StatefulWidget {
       {super.key,
       required this.qty,
       required this.weighed,
+      this.unit,
       required this.line,
+      required this.ask,
+      required this.last,
       required this.onCommit});
   final int qty;
+
+  /// Unit of a weighed item: the box then shows and takes kg or grams.
+  final String? unit;
   final bool weighed;
   final Color line;
+
+  /// The quantity key was pressed: the box of the [last] line takes the cursor.
+  final Listenable ask;
+  final bool last;
   final void Function(int) onCommit;
 
   @override
@@ -3537,12 +4060,16 @@ class _QtyBoxState extends State<_QtyBox> {
   late final TextEditingController _c;
   final _f = FocusNode();
 
-  String get _shown => '${widget.qty}';
+  bool get _kilo => widget.weighed && typedInKg(widget.unit);
+
+  String get _shown =>
+      widget.weighed ? weightText(widget.qty, widget.unit) : '${widget.qty}';
 
   @override
   void initState() {
     super.initState();
     _c = TextEditingController(text: _shown);
+    widget.ask.addListener(_asked);
     _f.addListener(() {
       if (_f.hasFocus) {
         _c.selection = TextSelection(baseOffset: 0, extentOffset: _c.text.length);
@@ -3558,8 +4085,16 @@ class _QtyBoxState extends State<_QtyBox> {
     if (!_f.hasFocus && old.qty != widget.qty) _c.text = _shown;
   }
 
+  void _asked() {
+    if (!mounted || !widget.last) return;
+    _f.requestFocus();
+    unawaited(Scrollable.ensureVisible(context, alignment: .5));
+  }
+
   void _commit() {
-    final v = int.tryParse(_c.text.trim());
+    final t = _c.text.trim();
+    final zero = double.tryParse(t) == 0;
+    final v = widget.weighed && !zero ? gramsTyped(t, widget.unit) : (zero ? 0 : int.tryParse(t));
     if (v == null || v < 0) {
       _c.text = _shown;
       return;
@@ -3569,6 +4104,7 @@ class _QtyBoxState extends State<_QtyBox> {
 
   @override
   void dispose() {
+    widget.ask.removeListener(_asked);
     _c.dispose();
     _f.dispose();
     super.dispose();
@@ -3577,15 +4113,21 @@ class _QtyBoxState extends State<_QtyBox> {
   @override
   Widget build(BuildContext context) {
     return Tooltip(
-      message: widget.weighed ? 'Type grams' : 'Type quantity',
+      message: widget.weighed
+          ? '${gt('Type the weight in')} ${weightSuffix(widget.unit)}'
+          : gt('Type quantity'),
       child: SizedBox(
         height: 44,
         child: TextField(
           controller: _c,
           focusNode: _f,
-          keyboardType: TextInputType.number,
+          keyboardType: TextInputType.numberWithOptions(decimal: _kilo),
           textAlign: TextAlign.center,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          inputFormatters: [
+            _kilo
+                ? FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))
+                : FilteringTextInputFormatter.digitsOnly
+          ],
           onSubmitted: (_) => _commit(),
           style: const TextStyle(
               fontFamily: AppTheme.uiFont,
@@ -3595,7 +4137,7 @@ class _QtyBoxState extends State<_QtyBox> {
           decoration: InputDecoration(
             isDense: true,
             contentPadding: const EdgeInsets.symmetric(vertical: 12),
-            suffixText: widget.weighed ? 'g' : null,
+            suffixText: widget.weighed ? weightSuffix(widget.unit) : null,
             enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
                 borderSide: BorderSide(color: widget.line, width: 1.5)),
