@@ -198,6 +198,7 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/salary')) return 'Staff salary';
     if (route.startsWith('/admin/sales-register')) return 'Sales register';
     if (route.startsWith('/admin/gst-report')) return 'GST monthly computation';
+    if (route.startsWith('/admin/referral')) return 'Refer and earn';
     if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
     if (route.startsWith('/admin/whatsapp')) return 'WhatsApp messages';
     if (route.startsWith('/admin/printers')) return 'Printers';
@@ -1536,6 +1537,7 @@ const List<_SideGroup> _adminGroups = [
     _SideItem('chart', 'Reports', 'રિપોર્ટ', '/admin/reports'),
     _SideItem('ticket', 'Sales register', 'વેચાણ રજિસ્ટર', '/admin/sales-register'),
     _SideItem('chart', 'GST monthly computation', 'GST માસિક ગણતરી', '/admin/gst-report'),
+    _SideItem('gift', 'Refer and earn', 'રેફર કરો અને કમાઓ', '/admin/referral'),
     _SideItem('clock', 'Cash drawer shifts', 'કેશ ડ્રોઅર શિફ્ટ',
         '/admin/counter?tab=shifts'),
     _SideItem('filter', 'Audit log', 'ઑડિટ લૉગ', '/admin/counter?tab=audit'),

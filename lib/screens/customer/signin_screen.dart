@@ -1,3 +1,4 @@
+import 'refer_screen.dart' show autoApplyInstallReferral;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -316,6 +317,9 @@ class _SigninFormState extends State<_SigninForm> {
   }
 
   void _goAfterSignIn(AppState state) {
+    if (!state.isBackendStaff && !state.isBackendAdmin) {
+      unawaited(autoApplyInstallReferral(gu: state.lang == 'gu'));
+    }
     go(_landing(state));
     showToast(state.isBackendAdmin
         ? 'Signed in · admin'

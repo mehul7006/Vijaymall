@@ -40,6 +40,8 @@ import '../screens/admin/admin_customers_screen.dart';
 import '../screens/admin/admin_stock_ops_screen.dart';
 import '../screens/admin/admin_stock_report_screen.dart';
 import '../screens/admin/admin_gst_report_screen.dart';
+import '../screens/admin/admin_referral_screen.dart';
+import '../screens/customer/refer_screen.dart';
 import '../screens/admin/admin_categories_screen.dart';
 import '../screens/admin/admin_units_screen.dart';
 import '../screens/customer/cart_screen.dart';
@@ -121,6 +123,8 @@ Widget buildScreen(String route) {
       return _CustomerGuard(route: route, child: const OrdersScreen());
     case 'wallet':
       return _CustomerGuard(route: route, child: const WalletScreen());
+    case 'refer':
+      return _CustomerGuard(route: route, child: const ReferScreen());
     case 'profile':
       return _CustomerGuard(route: route, child: const ProfileScreen());
 
@@ -205,6 +209,8 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return const AdminStockReportScreen();
     case 'gst-report':
       return const AdminGstReportScreen();
+    case 'referral':
+      return const AdminReferralScreen();
     case 'counter':
       return AdminCounterDeskScreen(tab: query['tab'] ?? 'shifts');
     case 'more':

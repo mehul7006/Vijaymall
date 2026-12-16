@@ -539,7 +539,7 @@ class _TerminalBodyState extends State<_TerminalBody> {
       ]);
     }
     // finished without money: DECLINED / CANCELLED / EXPIRED
-    final expired = s.state == 'EXPIRED';
+    final expired = s.mayStillArrive;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       _box(AppColors.redTint, [
         Text(
@@ -548,11 +548,13 @@ class _TerminalBodyState extends State<_TerminalBody> {
               'CANCELLED' => s.providerStatus == 'VOIDED'
                   ? gt('The payment was voided.')
                   : gt('The payment was cancelled.'),
-              'EXPIRED' => gt('The payment timed out.'),
+              'EXPIRED' => expired
+                  ? gt('The payment timed out.')
+                  : gt('Rejected: the card machine did not answer in 5 minutes.'),
               _ => s.state,
             },
             style: _b.copyWith(color: AppColors.red)),
-        if (msg.isNotEmpty) ...[const SizedBox(height: 4), Text(msg, style: _m)],
+        if (msg.isNotEmpty) ...[const SizedBox(height: 4), Text(gt(msg), style: _m)],
         if (expired) ...[
           const SizedBox(height: 4),
           Text(
@@ -566,6 +568,9 @@ class _TerminalBodyState extends State<_TerminalBody> {
             block: true, variant: BtnVariant.secondary, onTap: _refresh),
       if (expired) const SizedBox(height: 8),
       AppButton(gt('Try again with a new payment'), block: true, onTap: _again),
+      const SizedBox(height: 8),
+      AppButton(gt('Take the money another way'),
+          block: true, variant: BtnVariant.secondary, onTap: () => Navigator.of(context).pop()),
       const SizedBox(height: 8),
     ]);
   }

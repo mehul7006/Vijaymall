@@ -1,3 +1,4 @@
+import 'refer_screen.dart' show ReferMenuCard;
 import 'package:flutter/material.dart';
 
 import '../../data/validators.dart';
@@ -121,6 +122,7 @@ class ProfileScreen extends StatelessWidget {
                             : '$balance coins worth ${money(balance)}',
                         onTap: () => go('/wallet'),
                       ),
+                      ReferMenuCard(gu: gu),
 
                   ];
                   final rightW = <Widget>[

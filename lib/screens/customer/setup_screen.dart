@@ -17,6 +17,7 @@ import '../../widgets/skeleton.dart';
 import '../../widgets/store_kit.dart';
 import '../../widgets/toast.dart';
 import 'missing_screen.dart';
+import 'refer_screen.dart' show ReferralCodeBox;
 import '../../state/gu_strings.dart';
 
 /// `#/setup` — first-time profile setup, reached straight after a fresh OTP
@@ -305,6 +306,7 @@ class _SetupScreenState extends State<SetupScreen> {
             ],
           ),
         ),
+        ReferralCodeBox(gu: gu),
         const SizedBox(height: 12),
         _card(
           accent: AppColors.gold,
