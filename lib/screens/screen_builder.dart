@@ -39,6 +39,7 @@ import '../screens/admin/admin_sales_register_screen.dart';
 import '../screens/admin/admin_customers_screen.dart';
 import '../screens/admin/admin_stock_ops_screen.dart';
 import '../screens/admin/admin_stock_report_screen.dart';
+import '../screens/admin/admin_gst_report_screen.dart';
 import '../screens/admin/admin_categories_screen.dart';
 import '../screens/admin/admin_units_screen.dart';
 import '../screens/customer/cart_screen.dart';
@@ -202,6 +203,8 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return AdminSalesRegisterScreen(query: query);
     case 'stock-report':
       return const AdminStockReportScreen();
+    case 'gst-report':
+      return const AdminGstReportScreen();
     case 'counter':
       return AdminCounterDeskScreen(tab: query['tab'] ?? 'shifts');
     case 'more':
