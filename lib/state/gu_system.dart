@@ -278,4 +278,8 @@ const Map<String, String> guSystem = {
   'install link': 'ઇન્સ્ટોલ લિંક',
   'typed code': 'કોડ લખીને',
   'welcome': 'સ્વાગત',
+  'Coins only after the friend\'s first order': 'મિત્રના પહેલા ઓર્ડર પછી જ કોઈન્સ',
+  'On: both get their coins when the friend\'s first order is delivered.': 'ચાલુ: મિત્રનો પહેલો ઓર્ડર મળ્યા પછી બંનેને કોઈન્સ મળે.',
+  'Off: both get their coins as soon as the friend signs up with the code. No order needed. Keep the coins small: someone could open many accounts to collect them.': 'બંધ: મિત્ર કોડથી સાઇન-અપ કરે કે તરત બંનેને કોઈન્સ મળે. ઓર્ડરની જરૂર નથી. કોઈન્સ ઓછા રાખો: કોઈ ઘણાં એકાઉન્ટ બનાવીને લઈ શકે.',
+  'Welcome coins are given at sign-up either way. Press Save to apply.': 'સ્વાગત કોઈન્સ બંને રીતે સાઇન-અપ પર મળે છે. લાગુ કરવા સાચવો દબાવો.',
 };
