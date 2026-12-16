@@ -117,6 +117,9 @@ class TerminalSessionDto {
   final int pollAfterSeconds;
   final String? posSaleId;
 
+  /// When the payment was started (server time), or null.
+  final DateTime? createdAt;
+
   const TerminalSessionDto({
     required this.id,
     this.reference = '',
@@ -144,6 +147,7 @@ class TerminalSessionDto {
     this.canVoid = false,
     this.pollAfterSeconds = 3,
     this.posSaleId,
+    this.createdAt,
   });
 
   factory TerminalSessionDto.fromJson(Map<String, dynamic> j) =>
@@ -174,9 +178,18 @@ class TerminalSessionDto {
         canVoid: j['canVoid'] as bool? ?? false,
         pollAfterSeconds: _i(j['pollAfterSeconds']) <= 0 ? 3 : _i(j['pollAfterSeconds']),
         posSaleId: _s(j['posSaleId']),
+        createdAt: DateTime.tryParse('${j['createdAt'] ?? ''}'),
       );
 
   bool get paid => state == 'APPROVED';
+
+  /// A timed-out payment can still turn paid for 15 minutes (Paytm); after
+  /// that, or for a machine confirmed by hand, it is finished for good.
+  bool get mayStillArrive =>
+      state == 'EXPIRED' &&
+      provider != 'manual' &&
+      createdAt != null &&
+      DateTime.now().toUtc().difference(createdAt!.toUtc()) < const Duration(minutes: 15);
   bool get needsManualConfirm => provider.toLowerCase() == 'manual' && open;
 
   /// The bill line mode: UPI when the machine says UPI, CARD when it says

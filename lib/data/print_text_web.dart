@@ -63,9 +63,9 @@ bool printBillInPage(String svg,
       // PCs without Cambria get Caladea: the same letter widths
       '@font-face{font-family:Caladea;font-weight:400;src:url(assets/assets/fonts/Caladea-Regular.ttf)}'
       '@font-face{font-family:Caladea;font-weight:700;src:url(assets/assets/fonts/Caladea-Bold.ttf)}'
-      '@page{size:${paperMm}mm ${(heightMm + 6).ceil()}mm;margin:0}'
+      '@page{size:${paperMm}mm ${(heightMm + 1).ceil()}mm;margin:0}'
       'html,body{margin:0;padding:0;background:#fff}'
-      'svg{display:block;margin:2mm 0 0 ${left}mm}</style></head>'
+      'svg{display:block;margin:0 0 0 ${left}mm}</style></head>'
       '<body>$svg<script>window.onload=function(){'
       'Promise.all([document.fonts.load("700 12px Caladea"),document.fonts.load("400 12px Caladea")])'
       '.catch(function(){}).then(function(){window.focus();window.print();$_giveBack});};'

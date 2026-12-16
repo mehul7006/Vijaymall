@@ -111,6 +111,7 @@ class _L {
   bool more = false;
   bool apply = false;
   String? expiry;
+  String? packedOn;
   PurchaseLookupDto? lookup;
 
   PackInfo get pack => PackInfo(unit, packSize, weighed: weighed);
@@ -290,7 +291,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
   static const _itemKeys = {
     'qty', 'freeQty', 'unitCostPaise', 'discountPercent', 'discountPaise',
     'gstPercent', 'cessPercent', 'hsn', 'mrpPaise', 'sellingPricePaise',
-    'batchNo', 'applyToVariant', 'expiryDate', 'productId'
+    'batchNo', 'applyToVariant', 'expiryDate', 'packedOn', 'productId'
   };
   static const _headerKeys = {
     'supplierName', 'supplierId', 'supplierPhone', 'supplierGstin',
@@ -729,6 +730,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
         if (price != null) 'sellingPricePaise': price,
         if (l.batch.text.trim().isNotEmpty) 'batchNo': l.batch.text.trim(),
         if (l.expiry != null) 'expiryDate': l.expiry,
+        if (l.packedOn != null) 'packedOn': l.packedOn,
         if (l.apply) 'applyToVariant': true,
       });
     }
@@ -1286,7 +1288,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           ),
         ..._priceWarnings(l, x),
         const SizedBox(height: 6),
-        AppLink(l.more ? 'Hide discount, HSN, MRP, batch, expiry' : 'Discount, HSN, MRP, batch, expiry',
+        AppLink(l.more ? 'Hide discount, HSN, MRP, batch, dates' : 'Discount, HSN, MRP, batch, packed on, expiry',
             onTap: () => setState(() => l.more = !l.more)),
         if (l.more) _moreFields(l, p),
       ]),
@@ -1409,6 +1411,15 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
             (v) => setState(() => l.expiry = v),
             hint: '', last: DateTime(DateTime.now().year + 10), clearable: true),
       ]),
+      const SizedBox(height: 8),
+      FieldRow(children: [
+        _dateField('Packed on (PKD)', l.packedOn,
+            (v) => setState(() => l.packedOn = v),
+            hint: '', last: DateTime.now(), clearable: true),
+        const SizedBox.shrink(),
+      ]),
+      if (_e('$p.packedOn') != null) PNote(_e('$p.packedOn')!, error: true),
+      PNote(gt('Optional. Batch, packed on and expiry print on this item\'s barcode labels. Each purchase keeps its own dates.')),
     ]);
   }
 

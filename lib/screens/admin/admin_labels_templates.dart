@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart' hide Stepper;
 
 import '../../data/api/api_exception.dart';
@@ -14,6 +18,7 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
 import 'admin_labels_common.dart';
+import 'label_preview.dart';
 
 // ---------------------------------------------------------------------------
 // List
@@ -132,6 +137,11 @@ class _LabelTemplatesTabState extends State<LabelTemplatesTab> {
       if (f.packedOn) 'Packed',
       if (f.bestBefore) 'Best before',
       if (f.batchNo) 'Batch',
+      if (f.foodMark) 'Veg mark',
+      if (f.repackedBy) 'Repacked by',
+      if (f.mobile) 'Mobile',
+      if (f.fssai) 'FSSAI',
+      if (f.logo) 'Logo',
     ];
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -263,6 +273,126 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
   int _across = 1;
   String _barcode = 'EAN13';
   LabelFields _f = LabelFields();
+
+  // live preview of one sticker at the chosen size
+  Timer? _previewTimer;
+  String? _previewKey;
+  Map<String, dynamic>? _preview;
+  Uint8List? _logo;
+  String? _previewError;
+  bool _previewBusy = false;
+
+  @override
+  void dispose() {
+    _previewTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Asks the server for the layout again shortly after the last change.
+  void _schedulePreview() {
+    Map<String, dynamic> body;
+    try {
+      body = _body();
+    } catch (_) {
+      return; // a size being typed is not a number yet
+    }
+    final key = jsonEncode(body);
+    if (key == _previewKey) return;
+    _previewKey = key;
+    _previewTimer?.cancel();
+    _previewTimer = Timer(const Duration(milliseconds: 350), () => _loadPreview(body, key));
+  }
+
+  Future<void> _loadPreview(Map<String, dynamic> body, String key) async {
+    if (mounted) setState(() => _previewBusy = true);
+    try {
+      final p = await _store.api.previewTemplate(body);
+      if (!mounted || key != _previewKey) return;
+      final b64 = p['logoPng'];
+      setState(() {
+        _preview = p;
+        _logo = b64 is String && b64.isNotEmpty ? base64Decode(b64) : null;
+        _previewError = null;
+        _previewBusy = false;
+      });
+    } catch (e) {
+      if (!mounted || key != _previewKey) return;
+      setState(() {
+        _previewError = e is ApiException ? e.message : gt('Preview not available');
+        _previewBusy = false;
+      });
+    }
+  }
+
+  static const _missingNames = {
+    'shopName': 'shop name',
+    'phone': 'phone',
+    'fssaiLicence': 'FSSAI licence no.',
+    'logo': 'logo (Shop profile)',
+  };
+
+  /// The switches with the sticker beside them on a wide screen, above them
+  /// on a narrow one.
+  Widget _besidePreview(Widget switches) => LayoutBuilder(
+        builder: (context, c) => c.maxWidth >= 760
+            ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: switches),
+                const SizedBox(width: 12),
+                SizedBox(width: (c.maxWidth * 0.45).clamp(300, 460).toDouble(), child: _previewCard()),
+              ])
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _previewCard(),
+                const SizedBox(height: 12),
+                switches,
+              ]),
+      );
+
+  Widget _previewCard() {
+    final p = _preview;
+    final w = (p?['widthMm'] as num?)?.toDouble();
+    final h = (p?['heightMm'] as num?)?.toDouble();
+    final fits = p?['fits'] != false;
+    final missing = [for (final m in (p?['missingShopDetails'] as List? ?? const [])) '$m'];
+    return CardPanel(
+      title: gt('Sticker preview'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (p == null && _previewError == null)
+          const Padding(
+              padding: EdgeInsets.all(12),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
+        else if (p != null && w != null && h != null) ...[
+          Text('${LabelTemplate.mm(w)} x ${LabelTemplate.mm(h)} mm${_previewBusy ? '  …' : ''}',
+              style: labelText(12, FontWeight.w700, AppColors.ink3)),
+          const SizedBox(height: 6),
+          LayoutBuilder(
+            builder: (context, c) => Center(
+              child: Opacity(
+                opacity: fits ? 1 : 0.45,
+                child: LabelPreview(w, h, p, logo: _logo, maxWidth: c.maxWidth.clamp(120, 420).toDouble()),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (!fits)
+            Text(
+                '${gt('Does not fit')}: ${gt('needs')} ${p['neededMm']} mm, ${gt('the label has')} ${p['availableMm']} mm. ${gt('Switch some details off, make the text smaller or pick a bigger size.')}',
+                style: labelText(12.5, FontWeight.w700, AppColors.red))
+          else
+            Text(gt('Shown with a sample item. Real items print their own name, prices, batch and dates.'),
+                style: labelText(12, FontWeight.w600, AppColors.ink3)),
+          if (missing.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                  '${gt('Not printed until you add it in Shop settings')}: ${missing.map((m) => gt(_missingNames[m] ?? m)).join(', ')}',
+                  style: labelText(12.5, FontWeight.w700, AppColors.goldInk)),
+            ),
+        ],
+        if (_previewError != null)
+          Text(_previewError!, style: labelText(12.5, FontWeight.w700, AppColors.red)),
+      ]),
+    );
+  }
 
   @override
   void initState() {
@@ -480,6 +610,7 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
         onChanged: (v) {
           on(v);
           if (_tried) setState(() => _fe = _validate());
+          _schedulePreview(); // a new size shows straight away
         },
       );
 
@@ -509,6 +640,7 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
   @override
   Widget build(BuildContext context) {
     if (!_ready) return const SkeletonRows(rows: 4);
+    _schedulePreview();
     final other = _otherErrors();
     final sheet = _kind == 'SHEET';
     return Column(
@@ -640,7 +772,7 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
           ),
         ),
         const SizedBox(height: 12),
-        CardPanel(
+        _besidePreview(CardPanel(
           title: gt('What is printed'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -665,6 +797,14 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
               _switch('Packed on', _f.packedOn, (v) => _f.packedOn = v),
               _switch('Best before', _f.bestBefore, (v) => _f.bestBefore = v),
               _switch('Batch number', _f.batchNo, (v) => _f.batchNo = v),
+              const SizedBox(height: 8),
+              const LabelCaption('Shop details (from Shop settings)'),
+              _switch('PURE VEG / NON VEG mark', _f.foodMark, (v) => _f.foodMark = v),
+              _switch('Repacked By : shop name, area', _f.repackedBy, (v) => _f.repackedBy = v),
+              _switch('Mobile number', _f.mobile, (v) => _f.mobile = v),
+              _switch('FSSAI licence no.', _f.fssai, (v) => _f.fssai = v),
+              _switch('Shop logo', _f.logo, (v) => _f.logo = v),
+              const Hint('These print when the label is big enough (best on 100 x 50 mm). The logo prints with "Label printer (exact size)" and PDF.'),
               const SizedBox(height: 8),
               const LabelCaption('Alignment'),
               _chips(const [
@@ -710,7 +850,7 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
                 ),
             ],
           ),
-        ),
+        )),
         const SizedBox(height: 16),
         AppButton(widget.editId != null ? 'Save template' : 'Create template',
             block: true, loading: _saving, onTap: _saving ? null : _save),

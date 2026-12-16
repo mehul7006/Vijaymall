@@ -47,3 +47,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Google Play install referrer: reads the refer-and-earn code from the Play Store link
+    implementation("com.android.installreferrer:installreferrer:2.2")
+}

@@ -15,10 +15,12 @@ String labelError(Object e) {
   return gt('Could not reach the server. Please try again.');
 }
 
-const labelModes = ['PDF', 'TSPL', 'ZPL', 'ESCPOS', 'JSON'];
+const labelModes = ['WINDOWS', 'PDF', 'TSPL', 'ZPL', 'ESCPOS', 'JSON'];
 
 String labelModeName(String m) {
   switch (m) {
+    case 'WINDOWS':
+      return gt('Label printer (exact size)');
     case 'PDF':
       return 'PDF';
     case 'TSPL':

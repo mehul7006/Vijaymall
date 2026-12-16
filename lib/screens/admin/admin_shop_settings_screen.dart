@@ -48,6 +48,8 @@ class _ShopSettingsBodyState extends State<_ShopSettingsBody> {
   final _details = TextEditingController();
   final _promise = TextEditingController();
   final _shortName = TextEditingController();
+  final _fssai = TextEditingController();
+  final _area = TextEditingController();
   final _nameGu = TextEditingController();
   final _addressGu = TextEditingController();
   final _promiseGu = TextEditingController();
@@ -124,6 +126,8 @@ class _ShopSettingsBodyState extends State<_ShopSettingsBody> {
 
   void _loadGu(ShopSettingDto? s) {
     _shortName.text = s?.shortName ?? '';
+    _fssai.text = s?.fssaiLicence ?? '';
+    _area.text = s?.area ?? '';
     _nameGu.text = s?.shopNameGu ?? '';
     _addressGu.text = s?.addressGu ?? '';
     _promiseGu.text = s?.promiseGu ?? '';
@@ -133,6 +137,8 @@ class _ShopSettingsBodyState extends State<_ShopSettingsBody> {
   @override
   void dispose() {
     _shortName.dispose();
+    _fssai.dispose();
+    _area.dispose();
     _nameGu.dispose();
     _addressGu.dispose();
     _promiseGu.dispose();
@@ -187,6 +193,10 @@ class _ShopSettingsBodyState extends State<_ShopSettingsBody> {
       e['weighedPrefix'] = gt('Weighed prefix must be 1 or 2 digits');
     }
     put('shortName', Validators.text(_shortName.text, label: 'Short name', max: 20));
+    if (!RegExp(r'^[0-9 ]{0,20}$').hasMatch(_fssai.text.trim())) {
+      e['fssaiLicence'] = gt('FSSAI licence: digits only');
+    }
+    put('area', Validators.text(_area.text, label: 'Area', max: 60));
     put('shopNameGu',
         Validators.text(_nameGu.text, label: 'Shop name (Gujarati)', max: 80));
     put('addressGu',
@@ -238,6 +248,8 @@ class _ShopSettingsBodyState extends State<_ShopSettingsBody> {
       details: _details.text,
       promise: _promise.text,
       shortName: _shortName.text,
+      fssaiLicence: _fssai.text,
+      area: _area.text,
       shopNameGu: _nameGu.text,
       addressGu: _addressGu.text,
       promiseGu: _promiseGu.text,
@@ -469,6 +481,40 @@ class _ShopSettingsBodyState extends State<_ShopSettingsBody> {
                               error: _localErr['detailsGu'] ?? _fieldErr['detailsGu'],
                               onChanged: (v) => _detailsGu.text = v,
                             ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      CardPanel(
+                        title: gt('Barcode label details'),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            FieldRow(
+                              children: [
+                                AppField(
+                                  label: gt('FSSAI licence no.'),
+                                  value: _fssai.text,
+                                  numeric: true,
+                                  placeholder: '10000000000001',
+                                  maxLength: 20,
+                                  error: _localErr['fssaiLicence'] ?? _fieldErr['fssaiLicence'],
+                                  onChanged: (v) => _fssai.text = v,
+                                ),
+                                AppField(
+                                  label: gt('Area (after shop name)'),
+                                  value: _area.text,
+                                  uppercase: true,
+                                  placeholder: 'ODHAV',
+                                  maxLength: 60,
+                                  error: _localErr['area'] ?? _fieldErr['area'],
+                                  onChanged: (v) => _area.text = v,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            const Hint(
+                                'Printed on packed-goods labels: "Repacked By : shop name, area", "Mo.no" (the phone above), FSSAI licence and the shop logo. A change here shows on the next label you print.'),
                           ],
                         ),
                       ),

@@ -461,7 +461,7 @@ class _PosBodyState extends State<_PosBody> {
   /// Keeps the open machine payment (and the basket it belongs to) in browser
   /// storage; cleared when the payment ends without money or the bill is made.
   void _persistMachine(PosMachineHolder h, TerminalSessionDto s) {
-    final live = s.posSaleId == null && (s.open || s.paid || s.state == 'EXPIRED');
+    final live = s.posSaleId == null && (s.open || s.paid || s.mayStillArrive);
     if (!live) {
       LocalStore.remove(_kMachineKey);
       return;
@@ -511,9 +511,13 @@ class _PosBodyState extends State<_PosBody> {
       showToast(gt('The machine payment was already put on a bill. Showing that bill.'));
       return;
     }
-    if (!(s.open || s.paid || s.state == 'EXPIRED')) {
+    if (!(s.open || s.paid || s.mayStillArrive)) {
       LocalStore.remove(_kMachineKey);
-      showToast(gt('The last card machine payment did not go through. You can start a new one.'), 'error');
+      showToast(
+          s.state == 'EXPIRED'
+              ? gt('The last card payment got no answer from the machine in 5 minutes, so it was rejected. Take the money another way.')
+              : gt('The last card machine payment did not go through. You can start a new one.'),
+          'error');
       return;
     }
     final ch = _channels.where((c) => c.moneyAccountId == m['moneyAccountId']).firstOrNull ??

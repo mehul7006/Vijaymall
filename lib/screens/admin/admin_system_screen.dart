@@ -21,6 +21,7 @@ import '../../widgets/admin_kit.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
+import '../../widgets/version_widgets.dart' show VersionTap;
 import 'admin_bank_defaults.dart' show BankSettingKeys, AccountSettingField;
 
 /// `#/admin/system` - the owner's operations desk from
@@ -53,6 +54,22 @@ class _AdminSystemScreenState extends State<AdminSystemScreen> {
   late String _tab = _tabs.containsKey(widget.tab) ? widget.tab : 'refunds';
 
   @override
+  void initState() {
+    super.initState();
+    MasterLock.instance.addListener(_lockChanged);
+  }
+
+  void _lockChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    MasterLock.instance.removeListener(_lockChanged);
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant AdminSystemScreen old) {
     super.didUpdateWidget(old);
     if (old.tab != widget.tab) {
@@ -81,6 +98,10 @@ class _AdminSystemScreenState extends State<AdminSystemScreen> {
                   child: Row(
                     children: [
                       for (final e in _tabs.entries)
+                        // Configuration: only after 7 taps on the version + master password
+                        if (e.key != 'config' ||
+                            MasterLock.instance.isOpen ||
+                            _tab == 'config')
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
@@ -1121,6 +1142,20 @@ class _ConfigTabState extends State<_ConfigTab> {
         child: Text(text, style: _t(11, FontWeight.w800, color)),
       );
 
+  /// Shown instead of every setting while the master password was not typed.
+  Widget _lockedPanel() => CardPanel(
+        title: gt('Configuration is locked'),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.lock_outline, size: 32, color: AppColors.ink3),
+          const SizedBox(height: 8),
+          Text(
+              gt('Tap the version number 7 times and type the master password to open the configuration (API keys, payment, SMS, e-mail, WhatsApp, updates and all other settings).'),
+              style: _t(13, FontWeight.w700, AppColors.ink2)),
+          const SizedBox(height: 10),
+          const VersionTap(),
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     final v = _view;
@@ -1129,6 +1164,7 @@ class _ConfigTabState extends State<_ConfigTab> {
           ? ErrorRetry(message: _error!, onRetry: _load)
           : const SkeletonRows(rows: 5);
     }
+    if (v.locked) return _lockedPanel();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

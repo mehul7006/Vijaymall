@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 
 import 'api_service.dart';
 
+/// The Configuration page: listed in the menus only while [MasterLock] is open.
+const hiddenSettingsRoute = '/admin/system?tab=config';
+
 /// The master password lock over the sensitive settings
 /// (`/admin/master`). Holds the token of an open lock in memory only: a
 /// reload, 15 minutes or signing in as someone else locks again.

@@ -20,7 +20,9 @@ import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
+import 'admin_labels_barcode_format.dart';
 import 'admin_labels_common.dart';
+import 'label_preview.dart';
 
 /// A pack that can be printed: the backend variant id, its display name and
 /// the stock for "one per unit in stock".
@@ -49,6 +51,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
   final _store = LabelStore.instance;
   final List<LabelPrintItem> _items = [];
   final Map<String, String> _copyText = {};
+  final Map<String, String> _marks = {}; // variantId -> VEG / NON_VEG
   String? _templateId;
   String _mode = 'PDF';
   String _search = '';
@@ -67,6 +70,10 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
   void initState() {
     super.initState();
     _mode = _store.lastMode ?? _direct;
+    // a roll printed through a PDF comes out sideways and over two stickers in
+    // the Windows program; outside it there is no exact-size printing
+    if (desktopAvailable && _mode == 'PDF') _mode = 'WINDOWS';
+    if (!desktopAvailable && _mode == 'WINDOWS') _mode = 'PDF';
     _store.addListener(_changed);
     _store.load().then((_) => _pickDefaultTemplate());
   }
@@ -92,7 +99,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
   LabelTemplate? get _tpl => _store.byId(_templateId);
 
   /// Rolls go straight to the label printer inside the Windows program.
-  static String get _direct => desktopAvailable ? 'TSPL' : 'PDF';
+  static String get _direct => desktopAvailable ? 'WINDOWS' : 'PDF';
 
   bool get _commands => _mode == 'TSPL' || _mode == 'ZPL' || _mode == 'ESCPOS';
 
@@ -103,7 +110,10 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         _start = 1;
         _result = null;
         // back from an A4 sheet (always PDF) to a roll
-        if (wasSheet && !t.isSheet) _mode = _store.lastMode ?? _direct;
+        if (wasSheet && !t.isSheet) {
+          _mode = _store.lastMode ?? _direct;
+          if (!desktopAvailable && _mode == 'WINDOWS') _mode = 'PDF';
+        }
         _fixMode();
       });
 
@@ -146,6 +156,44 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
     _items.add(LabelPrintItem(p.id, p.full, stock: p.stock));
     _copyText[p.id] = '1';
     _result = null;
+    _loadMark(p.id);
+  }
+
+  Future<void> _loadMark(String id) async {
+    try {
+      final m = await _store.api.marks([id]);
+      if (!mounted) return;
+      setState(() {
+        if (m[id] != null) _marks[id] = m[id]!;
+      });
+    } catch (_) {
+      // the mark stays unknown; printing still works
+    }
+  }
+
+  Future<void> _setMark(String id, String mark) async {
+    final before = _marks[id];
+    setState(() {
+      if (mark == 'NONE') {
+        _marks.remove(id);
+      } else {
+        _marks[id] = mark;
+      }
+      _result = null;
+    });
+    try {
+      await _store.api.setMark(id, mark);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        if (before == null) {
+          _marks.remove(id);
+        } else {
+          _marks[id] = before;
+        }
+      });
+      showToast(gt('Could not save the veg mark'), 'error');
+    }
   }
 
   // ---- validation -----------------------------------------------------------
@@ -208,7 +256,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
     }
     final t = _tpl!;
     final f = t.fields;
-    final direct = desktopAvailable && _commands;
+    final direct = desktopAvailable && (_commands || _mode == 'WINDOWS');
     if (direct && PrinterChoice.label.isEmpty) {
       showToast(gt('Choose the label printer'), 'error');
       go('/admin/printers');
@@ -220,7 +268,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
       'templateId': t.id,
       'mode': _mode,
       if (t.isSheet) 'startPosition': _start,
-      if (_mode == 'TSPL' || _mode == 'ZPL') ...{
+      if (_mode == 'TSPL' || _mode == 'ZPL' || _mode == 'WINDOWS') ...{
         'offsetXMm': _store.moveX,
         'offsetYMm': _store.moveY,
       },
@@ -303,6 +351,8 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         _templateCard(),
         const SizedBox(height: 12),
         _itemsCard(context),
+        const SizedBox(height: 12),
+        BarcodeFormatCard(onChanged: () => setState(() => _result = null)),
         if (t != null && t.isSheet) ...[
           const SizedBox(height: 12),
           _sheetCard(t),
@@ -406,7 +456,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
     final size = '${mm(w)} x ${mm(t.heightMm)} mm';
     final left = t.columns > 1 && _total > 0 ? (t.columns - _total % t.columns) % t.columns : 0;
     return [
-      if (_commands)
+      if (_commands || _mode == 'WINDOWS')
         '${gt('The printer is set to this size by itself')}: $size.'
       else
         '${gt('In the print window choose the label printer and the paper size')} $size, ${gt('scale 100 percent.')}',
@@ -566,6 +616,12 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
                           i.fromStock = !i.fromStock;
                           _result = null;
                         })),
+              for (final m in const [('VEG', 'Pure veg'), ('NON_VEG', 'Non veg')])
+                AppChip(gt(m.$2),
+                    small: true,
+                    selected: _marks[i.variantId] == m.$1,
+                    onTap: () => _setMark(i.variantId,
+                        _marks[i.variantId] == m.$1 ? 'NONE' : m.$1)),
             ],
           ),
           if (i.fromStock && i.stock > 500)
@@ -703,6 +759,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             for (final m in labelModes)
               if ((!sheet || m == 'PDF' || m == 'JSON') &&
+                  (m != 'WINDOWS' || desktopAvailable) &&
                   !(m == 'ESCPOS' && (t?.isMultiAcross ?? false)))
                 AppChip(labelModeName(m), selected: _mode == m, onTap: () {
                   setState(() {
@@ -713,6 +770,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
           ]),
           const SizedBox(height: 8),
           Hint(switch (_mode) {
+            'WINDOWS' => 'Prints on the label printer at the exact sticker size (for example 100 x 50 mm), the right way round. Works with every label printer that has a Windows driver.',
             'PDF' => 'PDF opens in a new tab. Print it at 100 percent, no "fit to page".',
             'TSPL' => desktopAvailable
                 ? 'Prints straight on the label printer (TSC, TVS, Godex and most others). Nothing comes out, or only text? Try ZPL.'
@@ -727,10 +785,10 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                  gt('For a roll choose TSPL. With PDF, Windows uses its own paper size and can spread one label over many stickers.'),
+                  gt('For a roll choose "Label printer (exact size)". With PDF, Windows uses its own paper size, can turn the label sideways and spread one label over two stickers.'),
                   style: labelText(12.5, FontWeight.w700, AppColors.red)),
             ),
-          if (_mode == 'TSPL' || _mode == 'ZPL') ...[
+          if (_mode == 'TSPL' || _mode == 'ZPL' || _mode == 'WINDOWS') ...[
             const SizedBox(height: 10),
             Text(gt('Print not in the middle of the sticker? Move it (this PC):'),
                 style: labelText(12.5, FontWeight.w700, AppColors.ink2)),
@@ -780,6 +838,15 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
               block: true,
               onTap: () => _openPdf(r)),
         ]);
+      case 'WINDOWS':
+        children.addAll([
+          Hint(gt('Sent to the label printer at the exact sticker size.')),
+          const SizedBox(height: 8),
+          AppButton(gt('Print again'),
+              variant: BtnVariant.secondary,
+              block: true,
+              onTap: () => _sendToPrinter(r)),
+        ]);
       case 'JSON':
         children.addAll(_jsonResult(r));
       case 'ESCPOS':
@@ -820,9 +887,18 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
       return;
     }
     try {
-      await printLabelCommands(r.bytes);
+      if (r.mode == 'WINDOWS') {
+        await printLabelPictures(Map<String, dynamic>.from(
+            jsonDecode(utf8.decode(r.bytes)) as Map));
+      } else {
+        await printLabelCommands(r.bytes);
+      }
       showToast(gt('Sent to the printer'));
     } catch (e) {
+      if ('$e'.contains('Unknown request')) {
+        showToast(gt('Update the Vijay Super Mall program on this PC (close and open it again), then print.'), 'error');
+        return;
+      }
       showToast('${gt('Could not print')}: $e', 'error');
     }
   }
@@ -901,7 +977,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
       final tpl = j?['template'];
       final w = tpl is Map ? (tpl['widthMm'] as num?)?.toDouble() : null;
       final h = tpl is Map ? (tpl['heightMm'] as num?)?.toDouble() : null;
-      if (w != null && h != null) preview = _LabelPreview(w, h, first);
+      if (w != null && h != null) preview = LabelPreview(w, h, first);
     }
     return [
       if (preview != null) ...[
@@ -1017,138 +1093,4 @@ class _GridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GridPainter old) => old.t.id != t.id;
-}
-
-/// Draws the JSON `elements` of one item at screen scale (millimetres to
-/// pixels): text boxes and the barcode box with its payload.
-class _LabelPreview extends StatelessWidget {
-  final double wMm;
-  final double hMm;
-  final Map<String, dynamic> item;
-  const _LabelPreview(this.wMm, this.hMm, this.item);
-
-  @override
-  Widget build(BuildContext context) {
-    final scale = (300 / wMm).clamp(2.0, 7.0);
-    final els = (item['elements'] as List? ?? const [])
-        .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
-        .toList();
-    double d(dynamic v) => (v as num?)?.toDouble() ?? 0;
-    return Container(
-      width: wMm * scale,
-      height: hMm * scale,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border.all(color: AppColors.ink3),
-      ),
-      child: Stack(children: [
-        for (final e in els)
-          Positioned(
-            left: d(e['xMm']) * scale,
-            top: d(e['yMm']) * scale,
-            width: d(e['widthMm']) * scale,
-            height: d(e['heightMm']) * scale,
-            child: e['type'] == 'barcode'
-                ? Container(
-                    alignment: Alignment.bottomCenter,
-                    decoration: BoxDecoration(
-                      border: Border.all(color: AppColors.ink3),
-                    ),
-                    child: '${e['barcodeType']}' == 'EAN13' &&
-                            RegExp(r'^\d{13}$').hasMatch('${e['payload']}')
-                        ? _Ean13Bars('${e['payload']}')
-                        : FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text('${e['barcodeType'] ?? ''}  ${e['payload'] ?? ''}',
-                          style: TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 9,
-                              color: AppColors.ink)),
-                    ),
-                  )
-                : FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: switch ('${e['align']}') {
-                      'LEFT' => Alignment.centerLeft,
-                      'RIGHT' => Alignment.centerRight,
-                      _ => Alignment.center,
-                    },
-                    child: Text('${e['text'] ?? ''}',
-                        style: TextStyle(
-                            fontSize: d(e['fontPt']) * scale / 2.83,
-                            fontWeight: e['bold'] == true
-                                ? FontWeight.w800
-                                : FontWeight.w500,
-                            color: AppColors.ink)),
-                  ),
-          ),
-      ]),
-    );
-  }
-}
-
-/// EAN-13 bars with the digits under them, for the JSON preview.
-class _Ean13Bars extends StatelessWidget {
-  final String code;
-  const _Ean13Bars(this.code);
-
-  static const _l = ['0001101', '0011001', '0010011', '0111101', '0100011', '0110001', '0101111', '0111011', '0110111', '0001011'];
-  static const _g = ['0100111', '0110011', '0011011', '0100001', '0011101', '0111001', '0000101', '0010001', '0001001', '0010111'];
-  static const _r = ['1110010', '1100110', '1101100', '1000010', '1011100', '1001110', '1010000', '1000100', '1001000', '1110100'];
-  static const _parity = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
-
-  /// 95 modules: guard, 6 left digits, centre guard, 6 right digits, guard.
-  String get bits {
-    final d = code.codeUnits.map((c) => c - 48).toList();
-    final par = _parity[d[0]];
-    final b = StringBuffer('101');
-    for (var i = 0; i < 6; i++) {
-      b.write(par[i] == 'L' ? _l[d[i + 1]] : _g[d[i + 1]]);
-    }
-    b.write('01010');
-    for (var i = 7; i < 13; i++) {
-      b.write(_r[d[i]]);
-    }
-    b.write('101');
-    return b.toString();
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-        children: [
-          Expanded(
-            child: CustomPaint(
-                size: Size.infinite, painter: _BarPainter(bits)),
-          ),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(code,
-                style: TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 8,
-                    letterSpacing: 2,
-                    color: AppColors.ink)),
-          ),
-        ],
-      );
-}
-
-class _BarPainter extends CustomPainter {
-  final String bits;
-  _BarPainter(this.bits);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width / bits.length;
-    final paint = Paint()..color = AppColors.ink;
-    for (var i = 0; i < bits.length; i++) {
-      if (bits[i] == '1') {
-        canvas.drawRect(Rect.fromLTWH(i * w, 0, w + 0.3, size.height), paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _BarPainter old) => old.bits != bits;
 }

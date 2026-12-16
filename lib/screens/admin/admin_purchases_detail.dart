@@ -414,11 +414,12 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                   '${gt('Landed cost per unit')} ${pRsD(l.landedUnitCostRoundedPaise, decimals: rounded)}'
                   '${_rounding == 'EXACT' ? '' : ' (${gt('exact')} ${pRsD(l.landedUnitCostPaise, decimals: 4)})'}',
                   style: pSub.copyWith(color: AppColors.ink2)),
-              if (l.batchNo.isNotEmpty || l.expiryDate != null || l.hsn.isNotEmpty)
+              if (l.batchNo.isNotEmpty || l.expiryDate != null || l.packedOn != null || l.hsn.isNotEmpty)
                 Text(
                     [
                       if (l.hsn.isNotEmpty) 'HSN ${l.hsn}',
                       if (l.batchNo.isNotEmpty) '${gt('Batch')} ${l.batchNo}',
+                      if (l.packedOn != null) '${gt('PKD')} ${pDate(l.packedOn)}',
                       if (l.expiryDate != null) '${gt('Expiry')} ${pDate(l.expiryDate)}',
                     ].join(' · '),
                     style: pSub),

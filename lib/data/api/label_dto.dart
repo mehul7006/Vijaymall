@@ -42,6 +42,8 @@ class LabelFields {
   bool bestBefore;
   bool batchNo;
   bool pricePerUnit;
+  // shop details on packed-goods labels (on unless switched off)
+  bool repackedBy, mobile, fssai, foodMark, logo;
   String productName; // NONE, EN, GU, BOTH
   int fontSize; // 4..24
   String alignment; // LEFT, CENTER, RIGHT
@@ -55,6 +57,11 @@ class LabelFields {
     this.bestBefore = false,
     this.batchNo = false,
     this.pricePerUnit = false,
+    this.repackedBy = true,
+    this.mobile = true,
+    this.fssai = true,
+    this.foodMark = true,
+    this.logo = true,
     this.productName = 'EN',
     this.fontSize = 7,
     this.alignment = 'CENTER',
@@ -69,6 +76,11 @@ class LabelFields {
         bestBefore: _b(j['bestBefore']),
         batchNo: _b(j['batchNo']),
         pricePerUnit: _b(j['pricePerUnit']),
+        repackedBy: j['repackedBy'] == null || _b(j['repackedBy']),
+        mobile: j['mobile'] == null || _b(j['mobile']),
+        fssai: j['fssai'] == null || _b(j['fssai']),
+        foodMark: j['foodMark'] == null || _b(j['foodMark']),
+        logo: j['logo'] == null || _b(j['logo']),
         productName:
             _s(j['productName']).isEmpty ? 'NONE' : _s(j['productName']),
         fontSize: _i(j['fontSize'], 7) == 0 ? 7 : _i(j['fontSize'], 7),
@@ -86,6 +98,11 @@ class LabelFields {
         'bestBefore': bestBefore,
         'batchNo': batchNo,
         'pricePerUnit': pricePerUnit,
+        'repackedBy': repackedBy,
+        'mobile': mobile,
+        'fssai': fssai,
+        'foodMark': foodMark,
+        'logo': logo,
         'fontSize': fontSize,
         'alignment': alignment,
       };
