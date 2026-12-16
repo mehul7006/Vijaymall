@@ -22,6 +22,29 @@ class LabelApi {
   Map<String, dynamic> _m(dynamic raw) =>
       Map<String, dynamic>.from(raw as Map);
 
+  // ---- template preview ------------------------------------------------------
+
+  /// One label of an unsaved template laid out as it prints: `widthMm`,
+  /// `heightMm`, `fits`, `neededMm`, `availableMm`, `elements`, `logoPng`
+  /// (base64 or null) and `missingShopDetails`.
+  Future<Map<String, dynamic>> previewTemplate(Map<String, dynamic> body, {String? variantId}) async =>
+      _m(await _client.post('/admin/label-templates/preview',
+          body: body, query: {if (variantId != null) 'variantId': variantId}));
+
+  // ---- veg / non-veg mark ----------------------------------------------------
+
+  /// Marks of these variants: `VEG` or `NON_VEG`; variants without one are left out.
+  Future<Map<String, String>> marks(List<String> variantIds) async {
+    if (variantIds.isEmpty) return {};
+    final raw = await _client.get('/admin/labels/marks', query: {'variantIds': variantIds.join(',')});
+    return {for (final e in _m(raw).entries) e.key: e.value.toString()};
+  }
+
+  /// Sets the mark printed on the item's labels: `VEG`, `NON_VEG` or `NONE`.
+  Future<void> setMark(String variantId, String mark) async {
+    await _client.put('/admin/labels/marks/$variantId', body: {'mark': mark});
+  }
+
   // ---- barcode ---------------------------------------------------------------
 
   Future<GeneratedBarcode> generateBarcode(String variantId) async =>

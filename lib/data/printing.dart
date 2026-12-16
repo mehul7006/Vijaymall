@@ -103,6 +103,15 @@ Future<bool> printReceiptDto(ReceiptDto r,
       title: title);
 }
 
+/// Prints label pictures (`mode: WINDOWS` from the server) on the label
+/// printer through its Windows driver, each on a page exactly the size of the
+/// sticker row, so Windows cannot turn them sideways or spread them.
+Future<void> printLabelPictures(Map<String, dynamic> job) =>
+    desktopRequest('printLabels', {
+      'printer': PrinterChoice.label,
+      'job': job,
+    });
+
 /// Sends label commands (TSPL, ZPL, ESC/POS) unchanged to the label printer.
 /// Throws with the reason when Windows refuses.
 Future<void> printLabelCommands(List<int> bytes) =>

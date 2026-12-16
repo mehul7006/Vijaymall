@@ -902,6 +902,11 @@ class ShopSettingDto {
   /// Gujarati texts and the short name (empty = fall back to English) and
   /// the app icons made from the logo (`iconUrl` 512, `icon192Url` 192).
   String? shortName;
+
+  /// Printed on packed-goods labels: FSSAI food licence number and the area
+  /// after the shop name ("Repacked By : VIJAY SUPER MALL, ODHAV").
+  String? fssaiLicence;
+  String? area;
   String? shopNameGu;
   String? addressGu;
   String? promiseGu;
@@ -958,6 +963,8 @@ class ShopSettingDto {
         openHours = j['openHours']?.toString(),
         promise = j['promise']?.toString(),
         shortName = j['shortName']?.toString(),
+        fssaiLicence = j['fssaiLicence']?.toString(),
+        area = j['area']?.toString(),
         shopNameGu = j['shopNameGu']?.toString(),
         addressGu = j['addressGu']?.toString(),
         promiseGu = j['promiseGu']?.toString(),

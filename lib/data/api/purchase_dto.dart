@@ -108,7 +108,7 @@ class PurchaseLineDto {
   final double? discountPercent;
   final double cessPercent, landedUnitCostPaise, landedUnitCostRoundedPaise;
   final int? mrpPaise, sellingPricePaise;
-  final String? expiryDate;
+  final String? expiryDate, packedOn;
   final bool applyToVariant;
 
   PurchaseLineDto.fromJson(Map<String, dynamic> j)
@@ -139,6 +139,7 @@ class PurchaseLineDto {
         mrpPaise = _in(j['mrpPaise']),
         sellingPricePaise = _in(j['sellingPricePaise']),
         expiryDate = _sn(j['expiryDate']),
+        packedOn = _sn(j['packedOn']),
         applyToVariant = _b(j['applyToVariant']);
 
   /// Units that came into stock.

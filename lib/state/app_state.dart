@@ -6818,6 +6818,8 @@ class AppState extends ChangeNotifier {
     String? addressGu,
     String? promiseGu,
     String? detailsGu,
+    String? fssaiLicence,
+    String? area,
   }) async {
     if (shopName.trim().isEmpty) return 'Give the shop a name';
     // Backend: `details` is capped at 500 characters — fail here with a
@@ -6855,6 +6857,8 @@ class AppState extends ChangeNotifier {
         details: details.trim(),
         promise: promise?.trim(),
         shortName: shortName?.trim(),
+        fssaiLicence: fssaiLicence?.trim(),
+        area: area?.trim(),
         shopNameGu: shopNameGu?.trim(),
         addressGu: addressGu?.trim(),
         promiseGu: promiseGu?.trim(),
