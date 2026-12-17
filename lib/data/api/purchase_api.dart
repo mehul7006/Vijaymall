@@ -314,6 +314,24 @@ class PurchaseApi {
     return s.length == 2 ? s : '24';
   }
 
+  /// The admin's `purchase.expiryRequired`: every purchase line needs an
+  /// expiry date (false when unknown).
+  Future<bool> expiryRequired() async {
+    final raw = await _client.get('/admin/config');
+    var on = false;
+    void scan(dynamic n) {
+      if (n is Map) {
+        if (n['key'] == 'purchase.expiryRequired' && n['value'] != null) on = '${n['value']}'.toLowerCase() == 'true';
+        n.values.forEach(scan);
+      } else if (n is List) {
+        n.forEach(scan);
+      }
+    }
+
+    scan(raw);
+    return on;
+  }
+
   /// Shop default `purchase.gstMode` (REGULAR when unknown).
   Future<String> defaultGstMode() async {
     final raw = await _client.get('/admin/config');

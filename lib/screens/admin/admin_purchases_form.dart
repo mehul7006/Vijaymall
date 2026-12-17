@@ -239,6 +239,9 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
   }
   bool _busy = false;
 
+  /// The admin made the expiry date compulsory on every purchase line.
+  bool _expiryReq = false;
+
   @override
   void initState() {
     super.initState();
@@ -248,6 +251,9 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
     _store.defaultGstMode().then((m) {
       if (mounted && _lines.isEmpty) setState(() => _gstMode = m);
     });
+    _store.api.expiryRequired().then((on) {
+      if (mounted) setState(() => _expiryReq = on);
+    }).catchError((_) {});
     final sid = widget.supplierId;
     if (sid != null && sid.isNotEmpty) {
       _store.api.supplier(sid).then((s) {
@@ -662,6 +668,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       } else if (q != null && q + f > 1000000) {
         err['$p.freeQty'] = gt('Paid + free units can be 1,000,000 at most');
       }
+      if (_expiryReq && l.expiry == null) err['$p.expiryDate'] = gt('Expiry date is required');
       if (c == null) {
         err['$p.unitCostPaise'] = gt('Enter the cost per unit (before tax)');
       } else if (c > 100000000) {
@@ -1222,6 +1229,19 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
               error: _e('$p.unitCostPaise'),
               onChanged: (_) => setState(() {})),
         ]),
+        if (_expiryReq)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: FieldRow(children: [
+              _dateField('${gt('Expiry date')} *', l.expiry, (v) => setState(() {
+                    l.expiry = v;
+                    _err.remove('$p.expiryDate');
+                    _err.remove('expiryDate');
+                  }),
+                  hint: gt('Pick the expiry date'), last: DateTime(DateTime.now().year + 10), error: _e('$p.expiryDate')),
+              const SizedBox.shrink(),
+            ]),
+          ),
         if (weighed)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1288,7 +1308,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           ),
         ..._priceWarnings(l, x),
         const SizedBox(height: 6),
-        AppLink(l.more ? 'Hide discount, HSN, MRP, batch, dates' : 'Discount, HSN, MRP, batch, packed on, expiry',
+        AppLink(l.more ? 'Hide discount, HSN, MRP, batch, dates' : (_expiryReq ? 'Discount, HSN, MRP, batch, packed on' : 'Discount, HSN, MRP, batch, packed on, expiry'),
             onTap: () => setState(() => l.more = !l.more)),
         if (l.more) _moreFields(l, p),
       ]),
@@ -1407,9 +1427,12 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
             controller: l.batch,
             maxLength: 40,
             error: _e('$p.batchNo')),
-        _dateField('Expiry date', l.expiry,
-            (v) => setState(() => l.expiry = v),
-            hint: '', last: DateTime(DateTime.now().year + 10), clearable: true),
+        if (_expiryReq)
+          const SizedBox.shrink()
+        else
+          _dateField('Expiry date', l.expiry,
+              (v) => setState(() => l.expiry = v),
+              hint: '', last: DateTime(DateTime.now().year + 10), clearable: true),
       ]),
       const SizedBox(height: 8),
       FieldRow(children: [

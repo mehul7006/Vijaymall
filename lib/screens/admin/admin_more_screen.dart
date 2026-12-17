@@ -89,6 +89,7 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('bolt', 'Flash sales', '/admin/flash-sales'),
                             _navRow('box', 'Purchases & suppliers', '/admin/purchases'),
                             _navRow('box', 'Stock lots and expiry', '/admin/stock-lots'),
+                            _navRow('clock', 'Expiry report', '/admin/expiry-report'),
                             _navRow('ticket', 'Barcode labels', '/admin/labels'),
                             _navRow('box', 'GST and HSN master', '/admin/gst-master'),
                             _navRow('card', 'Bank and settlements', '/admin/bank'),

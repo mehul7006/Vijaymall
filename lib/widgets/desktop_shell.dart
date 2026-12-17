@@ -198,6 +198,7 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/salary')) return 'Staff salary';
     if (route.startsWith('/admin/sales-register')) return 'Sales register';
     if (route.startsWith('/admin/gst-report')) return 'GST monthly computation';
+    if (route.startsWith('/admin/expiry-report')) return 'Expiry report';
     if (route.startsWith('/admin/referral')) return 'Refer and earn';
     if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
     if (route.startsWith('/admin/whatsapp')) return 'WhatsApp messages';
@@ -1513,6 +1514,7 @@ const List<_SideGroup> _adminGroups = [
     _SideItem('box', 'GST and HSN master', 'GST અને HSN માસ્ટર', '/admin/gst-master'),
     _SideItem('box', 'Stock lots and expiry', 'સ્ટોક લૉટ અને એક્સપાયરી',
         '/admin/stock-lots'),
+    _SideItem('clock', 'Expiry report', 'એક્સપાયરી રિપોર્ટ', '/admin/expiry-report'),
     _SideItem('refresh', 'Stock movement', 'સ્ટોક હિલચાલ',
         '/admin/stock-report'),
     _SideItem('box', 'Low stock', 'ઓછો સ્ટોક', '/admin/counter?tab=low'),
