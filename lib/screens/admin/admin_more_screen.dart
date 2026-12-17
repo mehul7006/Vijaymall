@@ -128,6 +128,7 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('chart', 'Reports', '/admin/reports'),
                             _navRow('chart', 'Sales register', '/admin/sales-register'),
                             _navRow('chart', 'GST monthly computation', '/admin/gst-report'),
+                            _navRow('wallet', 'Profit and loss, balance sheet', '/admin/financials'),
                             _navRow('gift', 'Refer and earn', '/admin/referral'),
                             _navRow(
                                 'filter', 'Stock report', '/admin/stock-report'),
