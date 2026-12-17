@@ -21,6 +21,7 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
 import '../../widgets/gst_picker.dart';
+import 'typed_date_field.dart';
 import 'admin_purchases_common.dart';
 import 'admin_purchases_newitem.dart';
 import 'admin_purchases_reports.dart' show showPriceHistory;
@@ -931,28 +932,18 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
 
   Widget _dateField(String label, String? value, ValueChanged<String?> onPick,
       {String? error, String hint = '', DateTime? last, bool clearable = false}) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      GestureDetector(
-        onTap: () async {
-          final r = await pickYmd(context, value, last: last);
-          if (r != null) onPick(r);
-        },
-        child: AbsorbPointer(
-          child: AppField(
-            label: label,
-            value: value == null ? hint : pDate(value),
-            readOnly: true,
-            error: error,
-          ),
-        ),
-      ),
-      if (clearable && value != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: AppLink('Clear', onTap: () => onPick(null)),
-        ),
-    ]);
+    // Type dd-mm-yyyy or use the calendar button. Emptying a box that may
+    // not be empty keeps the last date (the callers ignore null there).
+    return TypedDateField(
+      label: gt(label),
+      value: value,
+      onChanged: onPick,
+      error: error,
+      hint: hint,
+      last: last,
+    );
   }
+
 
   Widget _supplierCard() {
     return CardPanel(

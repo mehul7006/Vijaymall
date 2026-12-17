@@ -74,6 +74,9 @@ class _PosBodyState extends State<_PosBody> {
   /// Ticket lines: `{'productId': String, 'qty': int}` (the wire `Item`).
   final List<Map<String, dynamic>> _items = [];
 
+  /// Batch number and price of each scanned batch label, for the bill line.
+  final Map<String, (String, int?)> _batches = {};
+
   /// Payment lines already locked in for a split/hybrid sale, each
   /// `{'mode': String, 'amountPaise': int, 'reference': String?}`. The line
   /// currently being taken is NOT in here yet — it defaults to whatever is
@@ -686,7 +689,8 @@ class _PosBodyState extends State<_PosBody> {
   /// a scanned scale label already carries its grams. The line can never go
   /// above the stock on hand: the quantity is capped and "Only N in stock" is
   /// shown instead.
-  Future<void> _add(AppState state, PosProductDto p, {int? qty}) async {
+  Future<void> _add(AppState state, PosProductDto p,
+      {int? qty, String? batchCode}) async {
     if (p.productId == null) return;
     if (_blockedByMachine()) return;
     final id = p.productId!;
@@ -700,9 +704,15 @@ class _PosBodyState extends State<_PosBody> {
     final stock = PosOffline.instance.offline
         ? 1000000000
         : (p.qtyOnHand < 0 ? 0 : p.qtyOnHand);
-    final idx = _items.indexWhere((it) => it['productId'] == id);
+    // A scanned batch label keeps a line of its own (billed at that batch's
+    // price); stock is counted over every line of the product.
+    final idx = _items.indexWhere(
+        (it) => it['productId'] == id && it['batchCode'] == batchCode);
     final have = idx >= 0 ? (_items[idx]['qty'] as int) : 0;
-    final room = stock - have;
+    final all = _items
+        .where((it) => it['productId'] == id)
+        .fold<int>(0, (t, it) => t + ((it['qty'] as num?)?.toInt() ?? 0));
+    final room = stock - all;
     if (room <= 0) {
       showToast(_stockMsg(p, stock), 'error');
       return;
@@ -722,7 +732,11 @@ class _PosBodyState extends State<_PosBody> {
       if (idx >= 0) {
         _items[idx]['qty'] = have + take;
       } else {
-        _items.add({'productId': id, 'qty': take});
+        _items.add({
+          'productId': id,
+          'qty': take,
+          if (batchCode != null) 'batchCode': batchCode,
+        });
       }
     });
     _quote(state);
@@ -1003,7 +1017,10 @@ class _PosBodyState extends State<_PosBody> {
     if (scan != null) {
       _search.clear();
       scan.product.lot ??= scan.lot;
-      await _add(state, scan.product, qty: scan.qty);
+      if (scan.batchCode != null) {
+        _batches[scan.batchCode!] = (scan.batchNo ?? '', scan.batchPricePaise);
+      }
+      await _add(state, scan.product, qty: scan.qty, batchCode: scan.batchCode);
       state.posLoadProducts();
       _announceAdded(scan.product, scan.qty);
       return;
@@ -3822,9 +3839,14 @@ class _PosBodyState extends State<_PosBody> {
     final it = _items[i];
     final id = it['productId']?.toString() ?? '';
     final qty = (it['qty'] as num?)?.toInt() ?? 1;
+    final batchCode = it['batchCode']?.toString();
+    final batch = batchCode == null ? null : _batches[batchCode];
     // One basket row can come back as SEVERAL bill lines (a lot price change
-    // or a flash sale splits it into price runs): group them by product.
-    final runs = state.posBill?.lines.where((l) => l.productId == id).toList() ??
+    // or a flash sale splits it into price runs): group them by product,
+    // and by batch label for a line scanned from one.
+    final runs = state.posBill?.lines
+            .where((l) => l.productId == id && l.batchCode == batchCode)
+            .toList() ??
         const <BillLineDto>[];
     final billLine = runs.isEmpty ? null : runs.first;
     PosProductDto? known = _known[id];
@@ -3841,7 +3863,8 @@ class _PosBodyState extends State<_PosBody> {
     // Weighed lines hold grams: step 100 g and show the weight in kg.
     final weighed = (billLine?.soldBy ?? known?.soldBy) == 'WEIGHT';
     final step = weighed ? 100 : 1;
-    final unitPaise = billLine?.unitPricePaise ?? known?.pricePaise;
+    final unitPaise =
+        billLine?.unitPricePaise ?? batch?.$2 ?? known?.pricePaise;
     final unitText = runs.length > 1
         ? runs
             .map((l) =>
@@ -3902,6 +3925,13 @@ class _PosBodyState extends State<_PosBody> {
                         height: 1.3,
                         fontWeight: FontWeight.w700,
                         color: AppColors.ink)),
+                if (batch != null && batch.$1.isNotEmpty)
+                  Text('${gt('Batch')} ${batch.$1}',
+                      style: const TextStyle(
+                          fontFamily: AppTheme.uiFont,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navy)),
                 if (unitText.isNotEmpty)
                   Text(unitText,
                       style: const TextStyle(
