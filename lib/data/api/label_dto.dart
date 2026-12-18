@@ -126,6 +126,9 @@ class LabelTemplate {
   final LabelFields fields;
   final bool builtIn;
 
+  /// A built-in size whose settings were changed; "Reset to default" puts it back.
+  final bool customized;
+
   const LabelTemplate({
     required this.id,
     required this.name,
@@ -141,6 +144,7 @@ class LabelTemplate {
     required this.barcodeType,
     required this.fields,
     required this.builtIn,
+    this.customized = false,
   });
 
   bool get isSheet => kind == 'SHEET';
@@ -166,6 +170,7 @@ class LabelTemplate {
         fields: LabelFields.fromJson(
             Map<String, dynamic>.from((j['fields'] as Map?) ?? const {})),
         builtIn: _b(j['builtIn']),
+        customized: _b(j['customized']),
       );
 
   static String mm(double v) =>

@@ -49,11 +49,11 @@ class _AdminGstReportScreenState extends State<AdminGstReportScreen> {
     _load();
   }
 
-  /// Last month first, then the 11 before it, as `2026-11`.
+  /// This month (so far) first, then the [n] before it, as `2026-11`.
   static List<String> _lastMonths(int n) {
     final now = istNow();
     return [
-      for (var i = 1; i <= n; i++)
+      for (var i = 0; i <= n; i++)
         () {
           final d = DateTime(now.year, now.month - i, 1);
           return '${d.year}-${d.month.toString().padLeft(2, '0')}';
@@ -62,9 +62,10 @@ class _AdminGstReportScreenState extends State<AdminGstReportScreen> {
   }
 
   static const _names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  static String _label(String ym) {
+  String _label(String ym) {
     final p = ym.split('-');
-    return '${_names[int.parse(p[1]) - 1]} ${p[0]}';
+    final name = '${gt(_names[int.parse(p[1]) - 1])} ${p[0]}';
+    return ym == _months.first ? '$name (${gt('so far')})' : name;
   }
 
   Future<void> _load() async {

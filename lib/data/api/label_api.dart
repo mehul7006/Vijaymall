@@ -69,6 +69,10 @@ class LabelApi {
       LabelTemplate.fromJson(
           _m(await _client.put('/admin/label-templates/$id', body: body)));
 
+  /// `POST /admin/label-templates/{id}/reset` — a built-in size back to the settings it came with.
+  Future<LabelTemplate> resetTemplate(String id) async =>
+      LabelTemplate.fromJson(_m(await _client.post('/admin/label-templates/$id/reset', body: const {})));
+
   Future<void> deleteTemplate(String id) =>
       _client.delete('/admin/label-templates/$id');
 

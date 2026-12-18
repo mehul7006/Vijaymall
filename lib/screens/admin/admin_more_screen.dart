@@ -101,7 +101,6 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('store', 'Shop settings',
                                 '/admin/shop-settings'),
                             _navRow('users', 'Staff', '/admin/staff'),
-                            _navRow('coin', 'Staff salary', '/admin/salary'),
                             _navRow('users', 'Customers', '/admin/customers'),
                             _navRow('card', 'Payment methods',
                                 '/admin/payments'),

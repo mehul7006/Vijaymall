@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../data/api/api_exception.dart';
+import '../../data/api/dto.dart';
+import '../../data/validators.dart';
+import '../../provider/state_scope.dart';
+import '../../widgets/confirm.dart';
 import '../../data/api/payroll_api.dart';
 import '../../data/ist.dart';
 import '../../nav/nav.dart';
@@ -87,8 +91,188 @@ int? _paise(String text) {
   return v == null ? null : (v * 100).round();
 }
 
+/// The cashier login with this user id, from the roster the app already keeps.
+StaffViewDto? _loginOf(BuildContext context, String? userId) {
+  if (userId == null) return null;
+  for (final u in StateScope.of(context).adminStaff) {
+    if (u.id == userId) return u;
+  }
+  return null;
+}
+
+/// Creates a counter (cashier) login for a worker and links it to them. An e-mail that already has a cashier login is
+/// linked as it is; a customer's e-mail is made a cashier after the admin agrees. Returns an error, or null when done.
+/// The salary is not touched.
+Future<String?> giveCounterLogin(BuildContext context,
+    {required String staffId, required String email, required String name, String mobile = ''}) async {
+  final st = StateScope.read(context);
+  final clean = email.trim();
+  var err = await st.addStaff(email: clean, name: name, mobile: mobile);
+  final role = (st.staffConflictRole ?? '').toUpperCase();
+  if (err != null && role == 'CUSTOMER') {
+    if (!context.mounted) return err;
+    final ok = await confirmAction(
+      context,
+      title: 'Make this customer a cashier?',
+      body: gt('This e-mail already belongs to a customer. Make them a cashier? They keep their order history.'),
+      confirmLabel: 'Make cashier',
+    );
+    if (!ok) return gt('The login was not created.');
+    err = await st.addStaff(email: clean, name: name, mobile: mobile, confirmPromote: true);
+  } else if (err != null && role == 'CASHIER') {
+    await st.refreshStaff();
+    err = null; // already a cashier: just link it
+  }
+  if (err != null) return err;
+  String? userId;
+  for (final u in st.adminStaff) {
+    if ((u.email ?? '').toLowerCase() == clean.toLowerCase()) userId = u.id;
+  }
+  if (userId == null) return gt('This e-mail cannot be used for a counter login.');
+  try {
+    await PayrollApi.instance.setLogin(staffId, userId);
+    return null;
+  } on ApiException catch (e) {
+    return e.message;
+  } catch (_) {
+    return gt('Could not save. Check your connection and try again.');
+  }
+}
+
+/// "Counter login" on a worker's page: the e-mail they sign in with and whether it is on; give one, switch it off or on,
+/// or take it away from this worker. Changes nothing in the salary.
+class _CounterLoginCard extends StatefulWidget {
+  const _CounterLoginCard({super.key, required this.staff});
+
+  final PayrollStaff staff;
+
+  @override
+  State<_CounterLoginCard> createState() => _CounterLoginCardState();
+}
+
+class _CounterLoginCardState extends State<_CounterLoginCard> {
+  String? _userId;
+  bool _loaded = false, _busy = false;
+  final _email = TextEditingController();
+  String? _err;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final st = StateScope.read(context);
+    try {
+      final r = await Future.wait([PayrollApi.instance.logins(), st.refreshStaff()]);
+      if (mounted) setState(() {
+        _userId = (r[0] as Map<String, String>)[widget.staff.id];
+        _loaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loaded = true);
+    }
+  }
+
+  Future<void> _give() async {
+    final bad = Validators.email(_email.text, required: true);
+    if (bad != null) {
+      setState(() => _err = gt(bad));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _err = null;
+    });
+    final err = await giveCounterLogin(context,
+        staffId: widget.staff.id, email: _email.text, name: widget.staff.name, mobile: widget.staff.mobile);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (err != null) {
+      setState(() => _err = err);
+      return;
+    }
+    _email.clear();
+    showToast(gt('Counter login given · they sign in with this e-mail'), 'success');
+    await _load();
+  }
+
+  Future<void> _toggle(StaffViewDto u) async {
+    setState(() => _busy = true);
+    final err = await StateScope.read(context).setStaffActive(u.id!, !u.active);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    showToast(err ?? (u.active ? gt('Access disabled') : gt('Access enabled')), err == null ? 'success' : 'error');
+  }
+
+  Future<void> _unlink() async {
+    final ok = await confirmAction(context,
+        title: 'Remove the counter login?',
+        body: gt('The login is switched off and no longer linked to this worker. Salary and attendance stay as they are.'),
+        confirmLabel: 'Remove');
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final u = _loginOf(context, _userId);
+      if (u != null && u.active) await StateScope.read(context).setStaffActive(u.id!, false);
+      await PayrollApi.instance.setLogin(widget.staff.id, null);
+      showToast(gt('Counter login removed'), 'success');
+    } on ApiException catch (e) {
+      showToast(e.message, 'error');
+    }
+    if (mounted) setState(() => _busy = false);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = _loginOf(context, _userId);
+    return CardPanel(
+      title: gt('Counter login'),
+      child: !_loaded
+          ? const SkeletonRows(rows: 1)
+          : u != null
+              ? Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(u.email ?? '', style: _t(14, FontWeight.w800, AppColors.ink)),
+                      Text(
+                          u.active
+                              ? gt('Signs in at the counter with this e-mail (OTP)')
+                              : gt('Switched off: cannot sign in'),
+                          style: _t(12, FontWeight.w600, u.active ? AppColors.green : AppColors.red)),
+                    ]),
+                  ),
+                  AppButton(u.active ? gt('Disable') : gt('Enable'),
+                      size: BtnSize.sm, variant: BtnVariant.secondary, onTap: _busy ? null : () => _toggle(u)),
+                  const SizedBox(width: 6),
+                  AppButton(gt('Remove'), size: BtnSize.sm, variant: BtnVariant.secondary, onTap: _busy ? null : _unlink),
+                ])
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Hint(gt('No counter login. Give one if this worker bills at the counter: they sign in with this e-mail.')),
+                  const SizedBox(height: 8),
+                  AppField(
+                      label: gt('E-mail (sign-in)'),
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      placeholder: 'staff@example.com',
+                      error: _err),
+                  const SizedBox(height: 8),
+                  AppButton(gt('Give counter login'), block: true, loading: _busy, onTap: _busy ? null : _give),
+                ]),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
-// #/admin/salary — staff list
+// #/admin/staff — one staff list (salary, attendance and counter logins)
 // ---------------------------------------------------------------------------
 
 /// `#/admin/salary` — every worker with their monthly salary, this month's
@@ -102,6 +286,7 @@ class AdminSalaryScreen extends StatefulWidget {
 
 class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
   PayrollListing? _data;
+  Map<String, String> _logins = const {};
   String? _error;
   bool _showLeft = false;
 
@@ -113,9 +298,11 @@ class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
 
   Future<void> _load() async {
     try {
-      final d = await PayrollApi.instance.list();
+      final st = StateScope.read(context);
+      final r = await Future.wait([PayrollApi.instance.list(), PayrollApi.instance.logins(), st.refreshStaff()]);
       if (mounted) setState(() {
-        _data = d;
+        _data = r[0] as PayrollListing;
+        _logins = r[1] as Map<String, String>;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -125,16 +312,16 @@ class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
     }
   }
 
-  Future<void> _add() async {
+  Future<void> _add({StaffViewDto? login}) async {
     final id = await showAppSheet<String>(
       context: context,
-      title: gt('Add staff'),
+      title: login == null ? gt('Add staff') : gt('Add salary'),
       sub: gt('Salary counts from the joining day'),
-      builder: (_) => const _StaffForm(),
+      builder: (_) => _StaffForm(login: login),
     );
     if (id != null) {
       await _load();
-      go('/admin/salary/$id');
+      go('/admin/staff/$id');
     }
   }
 
@@ -148,14 +335,14 @@ class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
       body: SafeArea(
         child: Column(children: [
           AdminHead(
-            title: gt('Staff salary'),
-            sub: gt('Monthly salary, attendance and what each worker is owed'),
+            title: gt('Staff'),
+            sub: gt('Salary, attendance and counter logins in one place'),
             bell: false,
             actions: [
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: AppButton(gt('Register'),
-                    size: BtnSize.sm, variant: BtnVariant.secondary, onTap: () => go('/admin/salary/register')),
+                    size: BtnSize.sm, variant: BtnVariant.secondary, onTap: () => go('/admin/staff/register')),
               ),
               Padding(
                 padding: const EdgeInsets.only(right: 14),
@@ -205,6 +392,7 @@ class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
                         copy: gt('Add each worker with their monthly salary. Then mark the days they are absent.'),
                       ),
                     for (final s in list) _row(s),
+                    ..._loginsOnly(),
                   ],
                 ]),
               ),
@@ -215,11 +403,47 @@ class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
     );
   }
 
+  /// Cashier logins that no worker on the salary list uses yet (made before the two lists were one).
+  List<Widget> _loginsOnly() {
+    final linked = _logins.values.toSet();
+    final only = StateScope.of(context).adminStaff.where((u) => u.id != null && !linked.contains(u.id)).toList();
+    if (only.isEmpty) return const [];
+    return [
+      const SizedBox(height: 12),
+      CardPanel(
+        title: gt('Counter logins without a salary record'),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Hint(gt('These people can sign in at the counter but are not on the salary list. Tap Add salary to put them on it.')),
+          const SizedBox(height: 6),
+          for (final u in only)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text((u.name ?? '').isEmpty ? (u.email ?? '') : u.name!, style: _t(14, FontWeight.w800, AppColors.ink)),
+                    Text([u.email ?? '', if (!u.active) gt('Disabled')].join(' · '),
+                        style: _t(12, FontWeight.w600, u.active ? AppColors.ink3 : AppColors.red)),
+                  ]),
+                ),
+                AppButton(u.active ? gt('Disable') : gt('Enable'), size: BtnSize.sm, variant: BtnVariant.secondary, onTap: () async {
+                  final err = await StateScope.read(context).setStaffActive(u.id!, !u.active);
+                  showToast(err ?? (u.active ? gt('Access disabled') : gt('Access enabled')), err == null ? 'success' : 'error');
+                }),
+                const SizedBox(width: 6),
+                AppButton(gt('Add salary'), size: BtnSize.sm, onTap: () => _add(login: u)),
+              ]),
+            ),
+        ]),
+      ),
+    ];
+  }
+
   Widget _row(PayrollStaff s) {
     final m = s.thisMonth;
     return InkWell(
       borderRadius: BorderRadius.circular(12),
-      onTap: () => go('/admin/salary/${s.id}'),
+      onTap: () => go('/admin/staff/${s.id}'),
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -243,6 +467,9 @@ class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
                 ].join(' · '),
                 style: _t(12, FontWeight.w600, AppColors.ink3),
               ),
+              if (_loginOf(context, _logins[s.id]) case final u?)
+                Text('${gt('Counter login')}: ${u.email ?? ''}${u.active ? '' : ' (${gt('Disabled')})'}',
+                    style: _t(12, FontWeight.w700, u.active ? AppColors.navy2 : AppColors.red)),
             ]),
           ),
           payableBadge(s.payablePaise),
@@ -259,19 +486,24 @@ class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
 // ---------------------------------------------------------------------------
 
 class _StaffForm extends StatefulWidget {
-  const _StaffForm({this.edit});
+  const _StaffForm({this.edit, this.login});
 
   /// Null = add a new worker (pops with the new id); set = edit (pops true).
   final PayrollStaff? edit;
+
+  /// When adding: an existing counter login this worker uses (linked after saving).
+  final StaffViewDto? login;
 
   @override
   State<_StaffForm> createState() => _StaffFormState();
 }
 
 class _StaffFormState extends State<_StaffForm> {
-  late final _name = TextEditingController(text: widget.edit?.name ?? '');
-  late final _mobile = TextEditingController(text: widget.edit?.mobile ?? '');
-  late final _role = TextEditingController(text: widget.edit?.role ?? '');
+  late final _name = TextEditingController(text: widget.edit?.name ?? widget.login?.name ?? '');
+  late final _mobile = TextEditingController(text: widget.edit?.mobile ?? widget.login?.mobile ?? '');
+  late final _role = TextEditingController(text: widget.edit?.role ?? (widget.login != null ? 'Cashier' : ''));
+  final _email = TextEditingController();
+  bool _cashier = false;
   late final _note = TextEditingController(text: widget.edit?.note ?? '');
   final _salary = TextEditingController();
   late DateTime _joined = widget.edit == null ? _today() : DateTime.parse(widget.edit!.joinedOn);
@@ -280,7 +512,7 @@ class _StaffFormState extends State<_StaffForm> {
 
   @override
   void dispose() {
-    for (final c in [_name, _mobile, _role, _note, _salary]) {
+    for (final c in [_name, _mobile, _role, _note, _salary, _email]) {
       c.dispose();
     }
     super.dispose();
@@ -293,6 +525,10 @@ class _StaffFormState extends State<_StaffForm> {
     if (mob.isNotEmpty && mob.length != 10) err['mobile'] = gt('Mobile number must be 10 digits');
     final paise = _paise(_salary.text);
     if (widget.edit == null && (paise == null || paise < 0)) err['monthlySalaryPaise'] = gt('Enter the monthly salary');
+    if (widget.edit == null && widget.login == null && _cashier) {
+      final bad = Validators.email(_email.text, required: true);
+      if (bad != null) err['email'] = gt(bad);
+    }
     if (err.isNotEmpty) {
       setState(() => _err = err);
       return;
@@ -311,7 +547,21 @@ class _StaffFormState extends State<_StaffForm> {
             joinedOn: _ymd(_joined),
             monthlySalaryPaise: paise!,
             note: _note.text);
-        showToast(gt('Staff added'), 'success');
+        String? loginErr;
+        if (widget.login?.id != null) {
+          try {
+            await PayrollApi.instance.setLogin(d.staff.id, widget.login!.id);
+          } on ApiException catch (x) {
+            loginErr = x.message;
+          }
+        } else if (_cashier && mounted) {
+          loginErr = await giveCounterLogin(context, staffId: d.staff.id, email: _email.text, name: _name.text, mobile: mob);
+        }
+        if (loginErr != null) {
+          showToast('${gt('Staff added, but the counter login was not given')}: $loginErr', 'error');
+        } else {
+          showToast(gt('Staff added'), 'success');
+        }
         if (mounted) Navigator.of(context).pop(d.staff.id);
       } else {
         await PayrollApi.instance.update(e.id,
@@ -372,6 +622,31 @@ class _StaffFormState extends State<_StaffForm> {
           if (_err['joinedOn'] != null) Text(_err['joinedOn']!, style: _t(12, FontWeight.w700, AppColors.red)),
           const SizedBox(height: 8),
           AppField(label: gt('Note (optional)'), controller: _note, maxLength: 200, error: _err['note']),
+          if (!edit && widget.login != null) ...[
+            const SizedBox(height: 8),
+            Text('${gt('Counter login')}: ${widget.login!.email ?? ''}', style: _t(13, FontWeight.w700, AppColors.navy2)),
+          ],
+          if (!edit && widget.login == null) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(gt('Bills at the counter (cashier)'), style: _t(13.5, FontWeight.w800, AppColors.ink)),
+                  Text(gt('Gives a login: they sign in with their e-mail and an OTP'), style: _t(12, FontWeight.w600, AppColors.ink3)),
+                ]),
+              ),
+              AppSwitch(value: _cashier, onChanged: (v) => setState(() => _cashier = v)),
+            ]),
+            if (_cashier) ...[
+              const SizedBox(height: 8),
+              AppField(
+                  label: gt('E-mail (sign-in)'),
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  placeholder: 'staff@example.com',
+                  error: _err['email']),
+            ],
+          ],
           if (_err['_'] != null) Text(_err['_']!, style: _t(12, FontWeight.w700, AppColors.red)),
           const SizedBox(height: 14),
           AppButton(edit ? gt('Save') : gt('Add staff'), block: true, loading: _busy, onTap: _busy ? null : _save),
@@ -561,7 +836,7 @@ class _AdminSalaryStaffScreenState extends State<AdminSalaryStaffScreen> {
       body: SafeArea(
         child: Column(children: [
           AdminHead(
-            title: d?.staff.name ?? gt('Staff salary'),
+            title: d?.staff.name ?? gt('Staff'),
             sub: d == null
                 ? ''
                 : [
@@ -570,7 +845,7 @@ class _AdminSalaryStaffScreenState extends State<AdminSalaryStaffScreen> {
                     if (d.staff.leftOn != null) '${gt('Left')} ${_dmy(d.staff.leftOn!)}',
                   ].join(' · '),
             bell: false,
-            onBack: () => go('/admin/salary'),
+            onBack: () => go('/admin/staff'),
             actions: [
               if (d != null)
                 Padding(
@@ -589,6 +864,8 @@ class _AdminSalaryStaffScreenState extends State<AdminSalaryStaffScreen> {
                     ? (_error != null ? ErrorRetry(message: _error!, onRetry: _load) : const SkeletonRows(rows: 6))
                     : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         _summary(d),
+                        const SizedBox(height: 12),
+                        _CounterLoginCard(key: ValueKey(d.staff.id), staff: d.staff),
                         const SizedBox(height: 12),
                         _calendar(),
                         const SizedBox(height: 12),
@@ -1004,7 +1281,7 @@ class _AdminSalaryRegisterScreenState extends State<AdminSalaryRegisterScreen> {
             title: gt('Attendance register'),
             sub: gt('Present and absent days of every worker, month by month'),
             bell: false,
-            onBack: () => go('/admin/salary'),
+            onBack: () => go('/admin/staff'),
           ),
           ScreenScroll(
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1097,7 +1374,7 @@ class _AdminSalaryRegisterScreenState extends State<AdminSalaryRegisterScreen> {
               SizedBox(
                 width: 150,
                 child: InkWell(
-                  onTap: () => go('/admin/salary/${row.staffId}'),
+                  onTap: () => go('/admin/staff/${row.staffId}'),
                   child: Text(row.role.isEmpty ? row.name : '${row.name} · ${row.role}',
                       overflow: TextOverflow.ellipsis,
                       style: _t(12.5, FontWeight.w800, row.active ? AppColors.navy : AppColors.ink3)),

@@ -11,6 +11,7 @@ import '../../data/printing.dart';
 import '../../data/purchase_file_view.dart';
 import '../../data/validators.dart';
 import '../../nav/nav.dart';
+import 'admin_labels_templates.dart';
 import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
@@ -441,9 +442,45 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
                 const SizedBox(height: 14),
               ],
           if (_tpl != null) Hint(_paperHint(_tpl!)),
+          if (_tpl != null && StateScope.of(context).adminPagesAllowed) ...[
+            const SizedBox(height: 10),
+            Text('${gt('Prints')}: ${_printsText(_tpl!)}', style: labelText(12.5, FontWeight.w600, AppColors.ink2)),
+            const SizedBox(height: 8),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              AppButton(gt('Edit what to print'),
+                  size: BtnSize.sm,
+                  variant: BtnVariant.secondary,
+                  onTap: () => go('/admin/labels?tab=templates&edit=${_tpl!.id}&from=print')),
+              if (_tpl!.builtIn && _tpl!.customized)
+                AppButton(gt('Reset to default'), size: BtnSize.sm, variant: BtnVariant.secondary, onTap: () async {
+                  if (await resetLabelTemplate(context, _tpl!)) await _store.load(force: true);
+                }),
+            ]),
+          ],
         ],
       ),
     );
+  }
+
+  /// What the chosen size prints, in words.
+  String _printsText(LabelTemplate t) {
+    final f = t.fields;
+    return [
+      if (f.shopName) 'Shop',
+      if (f.productName != 'NONE') 'Name',
+      if (f.packSize) 'Pack',
+      if (f.mrp) 'MRP',
+      if (f.price) 'Price',
+      if (f.pricePerUnit) 'Per unit',
+      if (f.packedOn) 'Packed',
+      if (f.bestBefore) 'Best before',
+      if (f.batchNo) 'Batch',
+      if (f.foodMark) 'Veg mark',
+      if (f.repackedBy) 'Repacked by',
+      if (f.mobile) 'Mobile',
+      if (f.fssai) 'FSSAI',
+      if (f.logo) 'Logo',
+    ].map(gt).join(' / ');
   }
 
   /// What the chosen size means for the paper in the printer.

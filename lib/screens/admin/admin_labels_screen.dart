@@ -38,6 +38,7 @@ class AdminLabelsScreen extends StatelessWidget {
         key: ValueKey('form-${query['edit']}-${query['dup']}-${query['new']}'),
         editId: query['edit'],
         dupOf: query['dup'],
+        backTo: query['from'] == 'print' ? '/admin/labels' : '/admin/labels?tab=templates',
       );
     } else {
       body = switch (tab) {

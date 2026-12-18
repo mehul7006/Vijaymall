@@ -55,6 +55,13 @@ class _LabelTemplatesTabState extends State<LabelTemplatesTab> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _reset(LabelTemplate t) async {
+    setState(() => _busyId = t.id);
+    final ok = await resetLabelTemplate(context, t);
+    if (mounted) setState(() => _busyId = null);
+    if (ok) await _store.load(force: true);
+  }
+
   Future<void> _delete(LabelTemplate t) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -160,6 +167,10 @@ class _LabelTemplatesTabState extends State<LabelTemplatesTab> {
                       overflow: TextOverflow.ellipsis,
                       style: labelText(14, FontWeight.w800)),
                 ),
+                if (t.builtIn && t.customized) ...[
+                  Pill.active(gt('Changed')),
+                  const SizedBox(width: 6),
+                ],
                 if (t.builtIn) Pill.active(gt('Built-in')),
               ],
             ),
@@ -178,12 +189,18 @@ class _LabelTemplatesTabState extends State<LabelTemplatesTab> {
                     variant: BtnVariant.secondary,
                     onTap: () =>
                         go('/admin/labels?tab=templates&dup=${t.id}')),
-                if (!t.builtIn) ...[
-                  AppButton('Edit',
+                AppButton('Edit',
+                    size: BtnSize.sm,
+                    variant: BtnVariant.secondary,
+                    onTap: () =>
+                        go('/admin/labels?tab=templates&edit=${t.id}')),
+                if (t.builtIn && t.customized)
+                  AppButton('Reset to default',
                       size: BtnSize.sm,
                       variant: BtnVariant.secondary,
-                      onTap: () =>
-                          go('/admin/labels?tab=templates&edit=${t.id}')),
+                      loading: _busyId == t.id,
+                      onTap: _busyId != null ? null : () => _reset(t)),
+                if (!t.builtIn) ...[
                   AppButton('Delete',
                       size: BtnSize.sm,
                       variant: BtnVariant.danger,
@@ -245,7 +262,10 @@ double rollRowWidthMm(double w, int across, double gap, double left) =>
 class LabelTemplateForm extends StatefulWidget {
   final String? editId;
   final String? dupOf;
-  const LabelTemplateForm({super.key, this.editId, this.dupOf});
+
+  /// Where Save and Cancel go back to (the Print tab when opened from there).
+  final String backTo;
+  const LabelTemplateForm({super.key, this.editId, this.dupOf, this.backTo = '/admin/labels?tab=templates'});
 
   @override
   State<LabelTemplateForm> createState() => _LabelTemplateFormState();
@@ -392,6 +412,12 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
           Text(_previewError!, style: labelText(12.5, FontWeight.w700, AppColors.red)),
       ]),
     );
+  }
+
+  /// The built-in size being edited (its name and kind stay), or null.
+  LabelTemplate? get _builtIn {
+    final t = widget.editId == null ? null : _store.byId(widget.editId);
+    return t != null && t.builtIn ? t : null;
   }
 
   @override
@@ -553,7 +579,7 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
       showToast(widget.editId != null ? 'Template saved' : 'Template created');
       if (!mounted) return;
       _store.lastTemplateId ??= t.id;
-      go('/admin/labels?tab=templates');
+      go(widget.backTo);
     } on ApiException catch (e) {
       if (!mounted) return;
       final fe = Map<String, String>.from(e.fields);
@@ -657,6 +683,11 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (_builtIn != null) ...[
+                Text(_name, style: labelText(15, FontWeight.w800)),
+                const SizedBox(height: 4),
+                Hint(gt('A size that comes with the app: change what it prints and save. Reset to default puts it back as it came.')),
+              ] else ...[
               AppField(
                 label: 'Name',
                 value: _name,
@@ -680,6 +711,7 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
                   if (_tried) _fe = _validate();
                 }),
               ),
+              ],
               const SizedBox(height: 4),
               Hint(sheet
                   ? 'Width and height are one label (cell) of the A4 page.'
@@ -852,14 +884,54 @@ class _LabelTemplateFormState extends State<LabelTemplateForm> {
           ),
         )),
         const SizedBox(height: 16),
-        AppButton(widget.editId != null ? 'Save template' : 'Create template',
+        AppButton(widget.editId != null ? 'Save' : 'Create template',
             block: true, loading: _saving, onTap: _saving ? null : _save),
+        if (_builtIn != null) ...[
+          const SizedBox(height: 8),
+          AppButton('Reset to default',
+              variant: BtnVariant.secondary,
+              block: true,
+              onTap: _saving
+                  ? null
+                  : () async {
+                      if (await resetLabelTemplate(context, _builtIn!)) {
+                        await _store.load(force: true);
+                        go(widget.backTo);
+                      }
+                    }),
+        ],
         const SizedBox(height: 8),
         AppButton('Cancel',
             variant: BtnVariant.secondary,
             block: true,
-            onTap: () => go('/admin/labels?tab=templates')),
+            onTap: () => go(widget.backTo)),
       ],
     );
   }
+}
+
+/// Asks, then puts a built-in label size back to the settings it came with. True when done.
+Future<bool> resetLabelTemplate(BuildContext context, LabelTemplate t) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(gt('Reset to default?')),
+      content: Text('${t.name}: ${gt('what it prints and its size go back to how they came with the app.')}'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(gt('Keep'))),
+        TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(gt('Reset'))),
+      ],
+    ),
+  );
+  if (ok != true) return false;
+  try {
+    await LabelStore.instance.api.resetTemplate(t.id);
+    showToast(gt('Back to default'));
+    return true;
+  } on ApiException catch (e) {
+    showToast(e.message, 'error');
+  } catch (e) {
+    showToast(labelError(e), 'error');
+  }
+  return false;
 }
