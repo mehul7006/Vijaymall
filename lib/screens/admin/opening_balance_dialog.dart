@@ -49,7 +49,7 @@ Widget _noteField(TextEditingController c) => TextField(
 /// Changes the day book's opening cash and bank of [date] (yyyy-MM-dd) to
 /// the real figures. True when something was saved.
 Future<bool> showDayBookOpeningDialog(BuildContext context,
-    {required String date, required int cashPaise, required int bankPaise}) async {
+    {required String date, required int cashPaise, required int bankPaise, bool bankOnly = false}) async {
   final cash = TextEditingController(text: _rupees(cashPaise));
   final bank = TextEditingController(text: _rupees(bankPaise));
   final note = TextEditingController();
@@ -66,7 +66,7 @@ Future<bool> showDayBookOpeningDialog(BuildContext context,
     context: context,
     builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
       Future<void> save() async {
-        final c = _paise(cash.text), b = _paise(bank.text);
+        final c = bankOnly ? null : _paise(cash.text), b = _paise(bank.text);
         if (c == null && b == null) {
           showToast(gt('Enter the cash or bank amount'), 'error');
           return;
@@ -99,8 +99,10 @@ Future<bool> showDayBookOpeningDialog(BuildContext context,
               Text(gt('Enter the real figures: the cash counted in the drawer and the balance in your bank passbook at the start of this day. The difference is saved as "Opening balance changed", so the day before closes at this figure and every later day follows.'),
                   style: const TextStyle(fontSize: 12.5, color: AppColors.ink3)),
               const SizedBox(height: 14),
-              _amountField(cash, gt('Opening cash'), '${gt('Now in the app')}: ₹${_rupees(cashPaise)}'),
-              const SizedBox(height: 12),
+              if (!bankOnly) ...[
+                _amountField(cash, gt('Opening cash'), '${gt('Now in the app')}: ₹${_rupees(cashPaise)}'),
+                const SizedBox(height: 12),
+              ],
               _amountField(bank, gt('Opening bank'), '${gt('Now in the app')}: ₹${_rupees(bankPaise)}'),
               if (banks.length > 1) ...[
                 const SizedBox(height: 10),

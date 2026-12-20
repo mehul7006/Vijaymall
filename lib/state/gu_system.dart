@@ -499,4 +499,6 @@ const Map<String, String> guSystem = {
   'Open bank statement (day by day)': 'બેંક સ્ટેટમેન્ટ ખોલો (દિવસ પ્રમાણે)',
   'Bank account for the change': 'ફેરફાર માટે બેંક ખાતું',
   'Enter the cash or bank amount': 'રોકડ અથવા બેંકની રકમ લખો',
+  'All bank money (UPI + card + bank)': 'બધા બેંક પૈસા (UPI + કાર્ડ + બેંક)',
+  'Same as the bank side of the day book: every UPI, card, online and bank payment, whichever QR, card machine or bank account it was saved to. Pick one account above to see only that account.': 'રોજમેળના બેંક ભાગ જેવું જ: દરેક UPI, કાર્ડ, ઓનલાઇન અને બેંક ચુકવણી, ભલે તે કોઈ પણ QR, કાર્ડ મશીન કે બેંક ખાતામાં સાચવી હોય. ફક્ત એક ખાતું જોવા ઉપર તે ખાતું પસંદ કરો.',
 };

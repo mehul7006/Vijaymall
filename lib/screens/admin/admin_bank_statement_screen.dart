@@ -41,6 +41,10 @@ class _AdminBankStatementScreenState extends State<AdminBankStatementScreen> {
   List<Map<String, dynamic>> _accounts = const [];
   String? _account;
   Map<String, dynamic>? _data;
+
+  /// The whole bank side of the day book: every UPI, card, online and bank
+  /// payment, whichever QR, machine or bank account it was saved to.
+  static const _all = 'ALL';
   String? _error;
   bool _loading = true;
 
@@ -64,15 +68,9 @@ class _AdminBankStatementScreenState extends State<AdminBankStatementScreen> {
       final want = widget.query['account'];
       setState(() {
         _accounts = all;
-        _account = all.any((a) => a['id'] == want) ? want : (all.isEmpty ? null : all.first['id'] as String?);
+        // "all bank money" (the bank side of the day book) unless one account was asked for
+        _account = all.any((a) => a['id'] == want) ? want : _all;
       });
-      if (_account == null) {
-        setState(() {
-          _loading = false;
-          _error = gt('Add your bank account first: Bank and settlements → Accounts → Add account.');
-        });
-        return;
-      }
       _load();
     } catch (e) {
       if (!mounted) return;
@@ -117,7 +115,9 @@ class _AdminBankStatementScreenState extends State<AdminBankStatementScreen> {
       _error = null;
     });
     try {
-      final raw = await Api.instance.client.get('/admin/money-accounts/$acc/statement', query: {'from': _from, 'to': _to});
+      final raw = await Api.instance.client.get(
+          acc == _all ? '/admin/reports/day-book/bank-statement' : '/admin/money-accounts/$acc/statement',
+          query: {'from': _from, 'to': _to});
       if (!mounted) return;
       setState(() {
         _data = Map<String, dynamic>.from(raw as Map);
@@ -184,10 +184,26 @@ class _AdminBankStatementScreenState extends State<AdminBankStatementScreen> {
 
   // ------------------------------------------------------------------ actions
 
+  Map<String, dynamic>? get _firstBank {
+    for (final a in _accounts) {
+      if (a['kind'] == 'BANK') return a;
+    }
+    return null;
+  }
+
   Future<void> _setOpening() async {
     final d = _data;
+    if (d == null) return;
+    if (_account == _all) {
+      final saved = await showDayBookOpeningDialog(context, date: _from, cashPaise: 0, bankPaise: _n(d['openingPaise']).toInt(), bankOnly: true);
+      if (saved) {
+        showToast(gt('Opening balance saved'), 'success');
+        _load();
+      }
+      return;
+    }
     final a = _acc;
-    if (d == null || a == null) return;
+    if (a == null) return;
     final saved = await showAccountOpeningDialog(context,
         accountId: '${a['id']}', accountName: '${a['name']}', date: _from, currentPaise: _n(d['openingPaise']).toInt());
     if (saved) {
@@ -197,8 +213,11 @@ class _AdminBankStatementScreenState extends State<AdminBankStatementScreen> {
   }
 
   Future<void> _addEntry() async {
-    final a = _acc;
-    if (a == null) return;
+    final a = _account == _all ? _firstBank : _acc;
+    if (a == null) {
+      showToast(gt('Add your bank account first: Bank and settlements → Accounts → Add account.'), 'error');
+      return;
+    }
     final saved = await _showEntryDialog(context, '${a['id']}', '${a['name']}', _to);
     if (saved) {
       showToast(gt('Entry saved'), 'success');
@@ -242,8 +261,13 @@ class _AdminBankStatementScreenState extends State<AdminBankStatementScreen> {
               CardPanel(
                 title: gt('Account and period'),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  if (_accounts.length > 1) ...[
+                  if (_accounts.isNotEmpty) ...[
                     Wrap(spacing: 8, runSpacing: 8, children: [
+                      AppChip(gt('All bank money (UPI + card + bank)'), small: true, selected: _account == _all, onTap: () {
+                        if (_account == _all) return;
+                        setState(() => _account = _all);
+                        _load();
+                      }),
                       for (final x in _accounts)
                         AppChip('${_kindLabel(x['kind'] as String?)}: ${x['name']}', small: true, selected: _account == x['id'], onTap: () {
                           if (_account == x['id']) return;
@@ -271,15 +295,22 @@ class _AdminBankStatementScreenState extends State<AdminBankStatementScreen> {
                   ]),
                   const SizedBox(height: 12),
                   Wrap(spacing: 10, runSpacing: 10, children: [
-                    if (a != null)
+                    if (_account == _all)
+                      ReportDownloadButtons(
+                          path: '/admin/reports/day-book/bank-statement/export', query: {'from': _from, 'to': _to}, fileName: 'BANK_STATEMENT_$_from')
+                    else if (a != null)
                       ReportDownloadButtons(
                           path: '/admin/money-accounts/${a['id']}/statement/export',
                           query: {'from': _from, 'to': _to},
                           fileName: 'BANK_STATEMENT_$_from'),
                     AppButton(gt('Set opening balance'), icon: 'edit', size: BtnSize.sm, variant: BtnVariant.secondary,
                         onTap: _data == null ? null : _setOpening),
-                    AppButton(gt('Add entry'), icon: 'plus', size: BtnSize.sm, variant: BtnVariant.secondary, onTap: a == null ? null : _addEntry),
+                    AppButton(gt('Add entry'), icon: 'plus', size: BtnSize.sm, variant: BtnVariant.secondary, onTap: _addEntry),
                   ]),
+                  if (_account == _all) ...[
+                    const SizedBox(height: 10),
+                    Hint(gt('Same as the bank side of the day book: every UPI, card, online and bank payment, whichever QR, card machine or bank account it was saved to. Pick one account above to see only that account.')),
+                  ],
                   if (a != null && const {'UPI', 'CARD_TERMINAL', 'GATEWAY'}.contains(a['kind'])) ...[
                     const SizedBox(height: 10),
                     SwitchListTile(
