@@ -520,6 +520,8 @@ class _ReturnBody extends StatefulWidget {
 class _ReturnBodyState extends State<_ReturnBody> {
   final _query = TextEditingController();
   final _reason = TextEditingController();
+  Timer? _typing;
+  int _searchNo = 0;
   List<SaleRecordDto> _sales = const [];
   SaleRecordDto? _sale;
   List<ReturnRecordDto> _past = const [];
@@ -558,21 +560,34 @@ class _ReturnBodyState extends State<_ReturnBody> {
 
   @override
   void dispose() {
+    _typing?.cancel();
     _query.dispose();
     _reason.dispose();
     super.dispose();
   }
 
+  /// Searches a moment after typing stops: the last few digits of the bill
+  /// number (say 0001) list every bill whose number has them.
+  void _onType(String _) {
+    _typing?.cancel();
+    final q = _query.text.trim();
+    if (q.isNotEmpty && q.length < 2) return;
+    _typing = Timer(const Duration(milliseconds: 350), _search);
+  }
+
   Future<void> _search() async {
+    _typing?.cancel();
     final st = StateScope.read(context);
     final q = _query.text.trim();
+    final no = ++_searchNo;
     setState(() => _loading = true);
     final isMobile = RegExp(r'^\d{10}$').hasMatch(q);
     final list = await st.posRecentSales(
       invoiceNo: q.isNotEmpty && !isMobile ? q : null,
       mobile: isMobile ? q : null,
     );
-    if (!mounted) return;
+    // an older search that came back late must not replace the newer one
+    if (!mounted || no != _searchNo) return;
     setState(() {
       _sales = list;
       _loading = false;
@@ -858,7 +873,8 @@ class _ReturnBodyState extends State<_ReturnBody> {
             child: AppField(
               label: gt('Invoice no. or customer mobile'),
               controller: _query,
-              placeholder: gt('Leave empty for recent sales'),
+              placeholder: gt('Last 4 digits of the bill (e.g. 0001), or mobile'),
+              onChanged: _onType,
               onEditingComplete: _search,
               textInputAction: TextInputAction.search,
             ),
@@ -877,8 +893,13 @@ class _ReturnBodyState extends State<_ReturnBody> {
           )
         else if (_sales.isEmpty)
           Hint(gt('No sales found.'))
-        else
-          for (final s in _sales.take(30))
+        else ...[
+          if (_query.text.trim().isNotEmpty && !RegExp(r'^\d{10}$').hasMatch(_query.text.trim()))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('${gt('Bills found')}: ${_sales.length} - ${gt('tap one')}', style: _sub),
+            ),
+          for (final s in _sales.take(50))
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => _pick(s),
@@ -894,7 +915,7 @@ class _ReturnBodyState extends State<_ReturnBody> {
                       children: [
                         Text(s.invoiceNo ?? '-', style: _h),
                         Text(
-                          '${s.items.length} ${gt('items')}'
+                          '${_billWhen(s.createdAt)}${s.items.length} ${gt('items')}'
                           '${(s.customerMobile ?? '').isEmpty ? '' : ' - ${s.customerMobile}'}'
                           '${s.items.isNotEmpty && s.items.every((x) => x.qty - x.returnedQty <= 0) ? ' - ${gt('Fully returned')}' : ''}',
                           style: _sub,
@@ -906,8 +927,18 @@ class _ReturnBodyState extends State<_ReturnBody> {
                 ]),
               ),
             ),
+        ],
       ],
     );
+  }
+
+  /// "20-12-2026 9:38 pm - " in shop time, or nothing when the time is missing.
+  static String _billWhen(String? iso) {
+    final t = DateTime.tryParse(iso ?? '')?.toLocal();
+    if (t == null) return '';
+    String two(int n) => n.toString().padLeft(2, '0');
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    return '${two(t.day)}-${two(t.month)}-${t.year} $h:${two(t.minute)} ${t.hour < 12 ? 'am' : 'pm'} - ';
   }
 
   Widget _itemsView(SaleRecordDto sale) {

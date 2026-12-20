@@ -328,7 +328,8 @@ class ConfigGroupDto {
         // the shortcut keys have their own page
         items = _maps(j['items'])
             .map(ConfigItemDto.fromJson)
-            .where((i) => i.key != 'pos.shortcuts')
+            // the fixed till items are set on the till ("Set tiles")
+            .where((i) => i.key != 'pos.shortcuts' && i.key != 'pos.pinnedProducts')
             .toList();
 }
 

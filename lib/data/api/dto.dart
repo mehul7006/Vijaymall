@@ -909,6 +909,13 @@ class ShopSettingDto {
   /// null when the server does not know them yet.
   String? shortcuts;
 
+  /// `GET /pos/shop`: how many product tiles the till shows before a search
+  /// (admin setting pos.tileCount, 20 by default).
+  int tileCount = 20;
+
+  /// `GET /pos/shop`: product ids fixed at the front of the till, in order.
+  List<String> pinnedProducts = const [];
+
   /// `GET /pos/shop`: a non-cash supplier payment / refund must name the
   /// bank account when several are active (true when the server does not
   /// say). False: the server falls back to the default account.
@@ -990,6 +997,11 @@ class ShopSettingDto {
         whatsappBillsEnabled = j['whatsappBillsEnabled'] as bool? ?? false,
         bankRequireAccount = j['bankRequireAccount'] as bool? ?? true,
         shortcuts = j['shortcuts']?.toString(),
+        tileCount = (j['tileCount'] as num?)?.toInt() ?? 20,
+        pinnedProducts = [
+          for (final x in (j['pinnedProducts'] as List? ?? const []))
+            if (x != null && x.toString().isNotEmpty) x.toString()
+        ],
         details = j['details']?.toString(),
         logoUrl = j['logoUrl']?.toString(),
         openHours = j['openHours']?.toString(),
