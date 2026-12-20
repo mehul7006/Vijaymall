@@ -16,10 +16,13 @@ Future<T?> showAppSheet<T>({
   bool showClose = true,
   Widget? footer,
   Future<void> Function()? onRefresh,
+  /// Wider than the usual 640 on a big screen, for wide tables (still never wider than the window).
+  double? maxWidth,
 }) {
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
+    constraints: maxWidth == null ? null : BoxConstraints(maxWidth: maxWidth),
     backgroundColor: Colors.transparent,
     barrierColor: const Color(0x6614162B),
     builder: (ctx) => LayoutBuilder(builder: (ctx, cons) {

@@ -14,6 +14,7 @@ import '../../provider/state_scope.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
@@ -515,6 +516,11 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
                                 }),
                               ),
                             ],
+                            const SizedBox(height: 12),
+                            ReportDownloadButtons(
+                                path: '/admin/stock-movements/export',
+                                query: {'from': _day, 'to': _day},
+                                fileName: 'STOCK_MOVEMENT_$_day'),
                             const SizedBox(height: 14),
 
                             // Stats

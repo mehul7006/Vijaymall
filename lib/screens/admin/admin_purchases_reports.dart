@@ -1,3 +1,5 @@
+import '../../widgets/report_download.dart';
+import '../../widgets/h_scroll.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/api/purchase_dto.dart';
@@ -640,6 +642,21 @@ class _PurchaseReportsViewState extends State<PurchaseReportsView> {
             }),
       ],
       const SizedBox(height: 10),
+      ReportDownloadButtons(
+          path: '/admin/reports/purchases/${_tab == 'gst' ? 'input-gst' : _tab}/export',
+          query: _tab == 'ageing'
+              ? {'asOf': _asOf}
+              : {
+                  'from': _from,
+                  'to': _to,
+                  if (_tab == 'register') ...{
+                    if (_supId != null) 'supplierId': _supId!,
+                    if (_prodId != null) 'productId': _prodId!,
+                    if (_rate != null) 'gstRate': '$_rate',
+                  },
+                },
+          fileName: 'PURCHASE_${_tab.toUpperCase().replaceAll('-', '_')}_${_tab == 'ageing' ? _asOf : '${_from}_$_to'}'),
+      const SizedBox(height: 8),
       AppButton('Download CSV',
           icon: 'download',
           variant: BtnVariant.secondary,
@@ -751,8 +768,7 @@ class _PurchaseReportsViewState extends State<PurchaseReportsView> {
     return CardPanel(
       title: '${pDate(g.from)} - ${pDate(g.to)}',
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+        HScroll(
           child: Column(children: [
             row([gt('GST'), gt('Taxable'), 'CGST', 'SGST', 'IGST', gt('Cess'), gt('Credit'), gt('No credit')],
                 head: true),

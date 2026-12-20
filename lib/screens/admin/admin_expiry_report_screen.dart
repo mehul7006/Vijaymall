@@ -6,6 +6,7 @@ import '../../data/ist.dart';
 import '../../nav/nav.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/panels.dart';
@@ -185,6 +186,9 @@ class _AdminExpiryReportScreenState extends State<AdminExpiryReportScreen> {
                     ),
                     onChanged: (v) => setState(() => _search = v.trim().toLowerCase()),
                   ),
+                  const SizedBox(height: 12),
+                  ReportDownloadButtons(
+                      path: '/admin/reports/expiry/export', query: {'from': _from, 'to': _to}, fileName: 'EXPIRY_${_from}_$_to'),
                 ]),
               ),
               const SizedBox(height: 12),

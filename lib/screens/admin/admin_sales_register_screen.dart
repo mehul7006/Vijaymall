@@ -1,3 +1,5 @@
+import '../../widgets/report_download.dart';
+import '../../widgets/h_scroll.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/api/api_exception.dart';
@@ -69,7 +71,7 @@ const _credit = {'CREDIT'};
 DataTable _table(List<DataColumn> columns, List<DataRow> rows) => DataTable(
       headingTextStyle: _t(12, FontWeight.w800, AppColors.ink2),
       dataTextStyle: _t(12.5, FontWeight.w600, AppColors.ink),
-      columnSpacing: 16,
+      columnSpacing: 12,
       horizontalMargin: 8,
       headingRowHeight: 38,
       dataRowMinHeight: 40,
@@ -97,7 +99,7 @@ String _costText(int paise, bool complete) =>
 DataCell _costCell(int paise, bool complete) => DataCell(Text(_costText(paise, complete),
     style: _t(12.5, FontWeight.w600, complete ? AppColors.ink : AppColors.goldInk)));
 
-Widget _scrollX(Widget child) => SingleChildScrollView(scrollDirection: Axis.horizontal, child: child);
+Widget _scrollX(Widget child) => HScroll(child: child);
 
 // ---------------------------------------------------------------------------
 // #/admin/sales-register
@@ -275,6 +277,11 @@ class _AdminSalesRegisterScreenState extends State<AdminSalesRegisterScreen> {
               const SizedBox(height: 6),
               Text(_from == _to ? _dmy(_from) : '${_dmy(_from)} – ${_dmy(_to)}',
                   style: _t(12.5, FontWeight.w700, AppColors.ink3)),
+              const SizedBox(height: 8),
+              ReportDownloadButtons(
+                  path: _tab == 'bills' ? '/admin/reports/sales-register/export' : '/admin/reports/item-sales/export',
+                  query: {'from': _from, 'to': _to, 'source': _source},
+                  fileName: '${_tab == 'bills' ? 'SALES_REGISTER' : 'ITEM_SALES'}_${_from}_$_to'),
               const SizedBox(height: 10),
               if (_error != null)
                 ErrorRetry(message: _error!, onRetry: _load)
@@ -490,6 +497,7 @@ class _AdminSalesRegisterScreenState extends State<AdminSalesRegisterScreen> {
       context: context,
       title: x.name,
       sub: '${_from == _to ? _dmy(_from) : '${_dmy(_from)} – ${_dmy(_to)}'} · ${_qty(x.qty, x.weighed)} · ${x.bills} ${gt('bills')}',
+      maxWidth: 1180,
       builder: (_) => _ItemBillsBody(productId: x.productId, from: _from, to: _to, source: _source),
     );
   }
@@ -543,6 +551,7 @@ Future<void> openSalesBill(BuildContext context, String source, String id) {
   return showAppSheet<void>(
     context: context,
     title: gt('Bill item wise'),
+    maxWidth: 1180,
     builder: (_) => _BillBody(source: source, id: id),
   );
 }

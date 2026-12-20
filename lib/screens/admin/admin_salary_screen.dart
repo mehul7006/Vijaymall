@@ -1,3 +1,5 @@
+import '../../widgets/report_download.dart';
+import '../../widgets/h_scroll.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/api/api_exception.dart';
@@ -1006,8 +1008,7 @@ class _AdminSalaryStaffScreenState extends State<AdminSalaryStaffScreen> {
       title: gt('Salary month by month'),
       child: d.months.isEmpty
           ? Text(gt('No months yet.'), style: _t(13, FontWeight.w600, AppColors.ink3))
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+          : HScroll(
               child: DataTable(
                 headingTextStyle: _t(12, FontWeight.w800, AppColors.ink2),
                 dataTextStyle: _t(12.5, FontWeight.w600, AppColors.ink),
@@ -1303,6 +1304,9 @@ class _AdminSalaryRegisterScreenState extends State<AdminSalaryRegisterScreen> {
                     }),
               ]),
               const SizedBox(height: 8),
+              ReportDownloadButtons(
+                  path: '/admin/payroll/register/export', query: {'month': _month}, fileName: 'STAFF_REGISTER_$_month'),
+              const SizedBox(height: 10),
               if (_loading && r == null)
                 const SkeletonRows(rows: 5)
               else if (_error != null)
@@ -1355,8 +1359,7 @@ class _AdminSalaryRegisterScreenState extends State<AdminSalaryRegisterScreen> {
     Widget head(String s, {double w = cell}) => SizedBox(
         width: w + 2, child: Text(s, textAlign: TextAlign.center, style: _t(11, FontWeight.w800, AppColors.ink3)));
 
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return HScroll(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           SizedBox(width: 150, child: Text(gt('Name'), style: _t(12, FontWeight.w800, AppColors.ink2))),

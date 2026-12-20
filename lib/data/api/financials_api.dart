@@ -29,8 +29,19 @@ class FinancialsApi {
   }
 
   /// The Excel file (.xlsx).
-  Future<List<int>> excel(String from, String to) async {
-    final uri = Uri.parse('${ApiConfig.baseUrl}${ApiConfig.path('/admin/reports/financials/excel')}')
+  Future<List<int>> excel(String from, String to) => _xlsx('/admin/reports/financials/excel', from, to);
+
+  /// The day book (rojmel) of `from`..`to`: `{shopName, from, to, receipts[], payments[], receiptsByKind[], suppliers[], expenses[],
+  /// totals}`; a line is `{at, kind, ref, party, head, how, cashPaise, bankPaise, udharPaise}`, a group `{name, count, cashPaise,
+  /// bankPaise, totalPaise}`.
+  Future<Map<String, dynamic>> dayBook(String from, String to) async =>
+      Map<String, dynamic>.from(await _client.get('/admin/reports/day-book', query: _q(from, to)) as Map);
+
+  /// The day book as an Excel file.
+  Future<List<int>> dayBookExcel(String from, String to) => _xlsx('/admin/reports/day-book/excel', from, to);
+
+  Future<List<int>> _xlsx(String path, String from, String to) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}${ApiConfig.path(path)}')
         .replace(queryParameters: _q(from, to));
     Future<http.Response> fetch() => http.get(uri, headers: {
           'Authorization': 'Bearer ${SessionStore.instance.accessToken ?? ''}',
@@ -39,7 +50,7 @@ class FinancialsApi {
     try {
       r = await fetch();
       if (r.statusCode == 401) {
-        await view(from, to); // refreshes an expired token first
+        await _client.get('/admin/reports/day-book', query: _q(to, to)); // refreshes an expired token first
         r = await fetch();
       }
     } on ApiException {

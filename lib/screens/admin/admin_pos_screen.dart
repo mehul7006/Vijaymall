@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Stepper;
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter, LogicalKeyboardKey;
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../data/loose_item.dart';
@@ -1677,15 +1677,16 @@ class _PosBodyState extends State<_PosBody> {
     unawaited(_autoPrintSlip(state, sale));
   }
 
-  /// When the admin has "Print the payment slip automatically" on, the bill
-  /// goes to the printer as soon as the payment succeeds, on the paper the
-  /// cashier last chose. A failure only shows a hint; Print stays available.
+  /// When the admin has "Ask to print the bill" on, the till asks Yes / No after each bill and prints on Yes,
+  /// on the paper the cashier last chose.
+  /// A failure only shows a hint; Print stays available.
   Future<void> _autoPrintSlip(AppState state, SaleRecordDto sale) async {
     final id = sale.id;
     if (id == null || !(state.posShop?.autoPrintPaymentSlip ?? true)) return;
     // No browser print outside the web build: skip quietly (the Receipt
     // button still offers Copy).
     if (!kIsWeb) return;
+    if (!await _askPrint(sale.invoiceNo ?? '')) return;
     final w = posReceiptWidth();
     final (r, _) = await posTry((api) => api.getReceipt(id, width: w));
     if (!mounted || r == null) return;
@@ -1758,9 +1759,42 @@ class _PosBodyState extends State<_PosBody> {
     unawaited(_autoPrintOffline(state, entry));
   }
 
+  /// After a bill: "Print the bill?" Yes (Enter) prints, No (Esc) does not.
+  /// The Receipt button can still print it later.
+  Future<bool> _askPrint(String invoiceNo) async {
+    if (!mounted) return false;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.enter): () => Navigator.pop(ctx, true),
+          const SingleActivator(LogicalKeyboardKey.numpadEnter): () => Navigator.pop(ctx, true),
+          const SingleActivator(LogicalKeyboardKey.keyY): () => Navigator.pop(ctx, true),
+          const SingleActivator(LogicalKeyboardKey.keyN): () => Navigator.pop(ctx, false),
+        },
+        child: Focus(
+          autofocus: true,
+          child: AlertDialog(
+            title: Text(gt('Print the bill?')),
+            content: Text([
+              if (invoiceNo.isNotEmpty) invoiceNo,
+              gt('Enter = Yes, Esc = No'),
+            ].join('\n')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(gt('No'))),
+              FilledButton(autofocus: true, onPressed: () => Navigator.pop(ctx, true), child: Text(gt('Yes, print'))),
+            ],
+          ),
+        ),
+      ),
+    );
+    return yes == true;
+  }
+
   /// The offline twin of [_autoPrintSlip].
   Future<void> _autoPrintOffline(AppState state, Map<String, dynamic> entry) async {
     if (!kIsWeb || !(state.posShop?.autoPrintPaymentSlip ?? true)) return;
+    if (!await _askPrint('')) return;
     final w = posReceiptWidth();
     if (!await printReceiptDto(
         ReceiptDto(

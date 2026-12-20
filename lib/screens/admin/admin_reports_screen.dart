@@ -8,6 +8,7 @@ import '../../provider/state_scope.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/buttons.dart';
@@ -634,6 +635,17 @@ class _ServerSummaryState extends State<_ServerSummary> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ReportDownloadButtons(
+            path: '/admin/reports/summary/export',
+            query: {
+              if (widget.sel.apiFrom != null && widget.sel.apiFrom!.isNotEmpty) ...{
+                'from': widget.sel.apiFrom!,
+                if (widget.sel.apiTo != null && widget.sel.apiTo!.isNotEmpty) 'to': widget.sel.apiTo!,
+              } else
+                'period': widget.sel.apiPeriod ?? 'week',
+            },
+            fileName: 'SALES_SUMMARY'),
+        const SizedBox(height: 12),
         ResultSummary('${d['from']} ${gt('to')} ${d['to']}'),
         KpiGrid([
           KpiCard(

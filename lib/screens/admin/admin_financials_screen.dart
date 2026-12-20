@@ -4,10 +4,10 @@ import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../data/api/financials_api.dart';
 import '../../data/ist.dart';
-import '../../data/purchase_file_view.dart' show downloadBytes;
 import '../../nav/nav.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
@@ -35,7 +35,6 @@ class _AdminFinancialsScreenState extends State<AdminFinancialsScreen> {
   Map<String, dynamic>? _data;
   String? _error;
   bool _loading = true;
-  bool _downloading = false;
   bool _sending = false;
 
   @override
@@ -113,20 +112,6 @@ class _AdminFinancialsScreenState extends State<AdminFinancialsScreen> {
     _load();
   }
 
-  Future<void> _download() async {
-    setState(() => _downloading = true);
-    try {
-      final bytes = await _api.excel(_from, _to);
-      final ok = downloadBytes(bytes, 'PROFIT_LOSS_BALANCE_SHEET_${_from}_$_to.xlsx',
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      showToast(ok ? gt('Excel file downloaded') : gt('Could not download the file here.'), ok ? 'success' : 'error');
-    } catch (e) {
-      showToast(e is ApiException ? e.message : gt('Could not download the file'), 'error');
-    } finally {
-      if (mounted) setState(() => _downloading = false);
-    }
-  }
-
   Future<void> _send() async {
     setState(() => _sending = true);
     try {
@@ -183,7 +168,7 @@ class _AdminFinancialsScreenState extends State<AdminFinancialsScreen> {
                   ]),
                   const SizedBox(height: 12),
                   Wrap(spacing: 10, runSpacing: 10, children: [
-                    AppButton(gt('Download Excel'), icon: 'download', loading: _downloading, onTap: _download),
+                    ReportDownloadButtons(path: '/admin/reports/financials/export', query: {'from': _from, 'to': _to}, fileName: 'PROFIT_LOSS_BALANCE_SHEET_${_from}_$_to'),
                     AppButton(gt('E-mail to CA now'), variant: BtnVariant.secondary, loading: _sending, onTap: _send),
                   ]),
                 ]),

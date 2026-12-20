@@ -199,6 +199,7 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/sales-register')) return 'Sales register';
     if (route.startsWith('/admin/gst-report')) return 'GST monthly computation';
     if (route.startsWith('/admin/financials')) return 'Profit and loss, balance sheet';
+    if (route.startsWith('/admin/day-book')) return 'Day book (rojmel)';
     if (route.startsWith('/admin/expiry-report')) return 'Expiry report';
     if (route.startsWith('/admin/referral')) return 'Refer and earn';
     if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
@@ -1538,6 +1539,7 @@ const List<_SideGroup> _adminGroups = [
   _SideGroup('reports', 'Reports and counter', 'રિપોર્ટ અને કાઉન્ટર', [
     _SideItem('chart', 'Reports', 'રિપોર્ટ', '/admin/reports'),
     _SideItem('ticket', 'Sales register', 'વેચાણ રજિસ્ટર', '/admin/sales-register'),
+    _SideItem('wallet', 'Day book (rojmel)', 'રોજમેળ', '/admin/day-book'),
     _SideItem('chart', 'GST monthly computation', 'GST માસિક ગણતરી', '/admin/gst-report'),
     _SideItem('wallet', 'Profit and loss, balance sheet', 'નફો-નુકસાન, સરવૈયું', '/admin/financials'),
     _SideItem('gift', 'Refer and earn', 'રેફર કરો અને કમાઓ', '/admin/referral'),

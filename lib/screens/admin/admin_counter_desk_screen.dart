@@ -9,6 +9,7 @@ import '../../state/app_state.dart' show money;
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
@@ -354,6 +355,11 @@ class _ShiftsTabState extends State<_ShiftsTab> {
                 _cashier = v;
                 _page = 0;
               })),
+      ReportDownloadButtons(
+          path: '/admin/pos/shifts/export',
+          query: {if (_cashier != null && _cashier!.isNotEmpty) 'cashierId': _cashier!},
+          fileName: 'CASH_DRAWER_SHIFTS'),
+      const SizedBox(height: 10),
       _Loader<Map<String, dynamic>>(
         key: ValueKey('$_cashier|$_page'),
         load: () =>
@@ -445,6 +451,17 @@ class _ControlsTabState extends State<_ControlsTab> {
           _srvErr = const {};
         }),
       ),
+      const SizedBox(height: 10),
+      ReportDownloadButtons(
+          path: '/admin/reports/counter-controls/export',
+          query: {
+            if (_sel.apiFrom != null && _sel.apiFrom!.isNotEmpty) ...{
+              'from': _sel.apiFrom!,
+              if (_sel.apiTo != null && _sel.apiTo!.isNotEmpty) 'to': _sel.apiTo!,
+            } else
+              'period': _sel.apiPeriod ?? 'week',
+          },
+          fileName: 'COUNTER_CONTROLS'),
       const SizedBox(height: 10),
       _Loader<Map<String, dynamic>>(
         key: ValueKey(_sel),
@@ -560,6 +577,8 @@ class _LowTabState extends State<_LowTab> {
                 onTap: () => setState(() => _limit = n)),
           ),
       ]),
+      const SizedBox(height: 10),
+      ReportDownloadButtons(path: '/admin/stock/low/export', query: {'limit': '$_limit'}, fileName: 'LOW_STOCK'),
       const SizedBox(height: 10),
       _Loader<List<Map<String, dynamic>>>(
         key: ValueKey(_limit),
@@ -744,6 +763,8 @@ class _AuditTabState extends State<_AuditTab> {
           AppButton('Clear', variant: BtnVariant.secondary, onTap: _clear),
         ],
       ]),
+      const SizedBox(height: 10),
+      ReportDownloadButtons(path: '/admin/audit-log/export', query: _applied, fileName: 'AUDIT_LOG'),
       const SizedBox(height: 10),
       _Loader<Map<String, dynamic>>(
         key: ValueKey('${_applied.entries.map((e) => '${e.key}=${e.value}').join('&')}|$_page'),

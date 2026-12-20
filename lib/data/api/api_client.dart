@@ -209,6 +209,37 @@ class ApiClient {
     return _handle(uri, resp, authRequired: authRequired);
   }
 
+  /// A file from the server (a report as PDF or Excel): its bytes and the file
+  /// name the server gave it. Same auth rules as [get] (one silent refresh on
+  /// a 401); an error answer becomes an [ApiException] with the server's message.
+  Future<(List<int>, String?)> download(String endpoint, {Map<String, String>? query}) async {
+    if (_session.accessToken == null) throw const NotAuthenticatedException();
+    final uri = _uri(endpoint, query);
+    Future<http.Response> fetch() async {
+      try {
+        return await _http.get(uri, headers: _authHeaders()).timeout(const Duration(minutes: 3));
+      } on TimeoutException {
+        throw const ApiException(0, 'The server is taking too long to respond.');
+      } catch (e) {
+        if (e is ApiException) rethrow;
+        throw const ApiException(0, 'Could not reach the server. Check your connection.');
+      }
+    }
+
+    var resp = await fetch();
+    if (resp.statusCode == 401) {
+      if (await _refreshTokens()) {
+        resp = await fetch();
+      } else {
+        _expireSessionIfRejected();
+      }
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) throw _toApiException(resp);
+    final cd = resp.headers['content-disposition'] ?? '';
+    final m = RegExp(r'filename="?([^";]+)"?').firstMatch(cd);
+    return (resp.bodyBytes, m?.group(1));
+  }
+
   /// Server-Sent Events (order live updates): a GET whose body arrives
   /// incrementally instead of being read to the end.
   ///

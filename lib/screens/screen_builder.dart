@@ -40,6 +40,7 @@ import '../screens/admin/admin_stock_ops_screen.dart';
 import '../screens/admin/admin_stock_report_screen.dart';
 import '../screens/admin/admin_gst_report_screen.dart';
 import '../screens/admin/admin_financials_screen.dart';
+import '../screens/admin/admin_day_book_screen.dart';
 import '../screens/admin/admin_expiry_report_screen.dart';
 import '../screens/admin/admin_referral_screen.dart';
 import '../screens/customer/refer_screen.dart';
@@ -212,6 +213,8 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return const AdminGstReportScreen();
     case 'financials':
       return const AdminFinancialsScreen();
+    case 'day-book':
+      return const AdminDayBookScreen();
     case 'expiry-report':
       return const AdminExpiryReportScreen();
     case 'referral':
