@@ -13,8 +13,10 @@ import '../../widgets/controls.dart';
 import '../../widgets/h_scroll.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/report_download.dart';
+import '../../widgets/toast.dart';
 import 'admin_labels_common.dart' show labelText;
 import 'admin_purchases_common.dart' show pDate, pickYmd, ymd;
+import 'opening_balance_dialog.dart';
 
 /// `#/admin/day-book` — the day book (rojmel): money received bill by bill and money paid to suppliers and for
 /// expenses, each split into cash (counter) and bank, with totals; for today, yesterday, this week, this month or
@@ -264,6 +266,7 @@ class _AdminDayBookScreenState extends State<AdminDayBookScreen> {
         'SUPPLIER_REFUND' => gt('Refund from supplier'),
         'SUPPLIER' => gt('Supplier payment'),
         'COUNTER_REFUND' || 'ONLINE_REFUND' => gt('Refund to customer'),
+        'BALANCE_CORRECTION' => gt('Opening balance changed'),
         _ => '',
       };
 
@@ -294,6 +297,19 @@ class _AdminDayBookScreenState extends State<AdminDayBookScreen> {
     final inRows = ins.take(_showIn).toList();
     final outRows = outs.take(_showOut).toList();
     return [
+      Row(children: [
+        Expanded(
+          child: Text('${gt('Opening balance of')} ${_dmyDay(_from)}', style: labelText(13, FontWeight.w800, AppColors.ink)),
+        ),
+        AppButton(gt('Change opening balance'), icon: 'edit', size: BtnSize.sm, variant: BtnVariant.secondary, onTap: () async {
+          final saved = await showDayBookOpeningDialog(context, date: _from, cashPaise: oc.toInt(), bankPaise: ob.toInt());
+          if (saved) {
+            showToast(gt('Opening balance saved'), 'success');
+            _load();
+          }
+        }),
+      ]),
+      const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
         stat('Opening cash', oc, oc < 0 ? AppColors.red3 : AppColors.ink),
         stat('Opening bank', ob, ob < 0 ? AppColors.red3 : AppColors.ink),
@@ -359,7 +375,7 @@ class _AdminDayBookScreenState extends State<AdminDayBookScreen> {
                         DataCell(Text(_when(l['at'] as String?))),
                         _txt('${l['ref'] ?? ''}', max: 150),
                         _txt('${l['party'] ?? ''}', bold: true, max: 210),
-                        _txt(l['kind'] == 'EXPENSE' ? '${l['head'] ?? ''}' : _kind('${l['kind']}'), max: 190),
+                        _txt(l['kind'] == 'EXPENSE' || _kind('${l['kind']}').isEmpty ? '${l['head'] ?? ''}' : _kind('${l['kind']}'), max: 190),
                         _txt('${l['how'] ?? ''}', max: 170),
                         _amt(_n(l['cashPaise'])),
                         _amt(_n(l['bankPaise'])),
@@ -453,3 +469,5 @@ class _AdminDayBookScreenState extends State<AdminDayBookScreen> {
     );
   }
 }
+
+String _dmyDay(String ymd) => ymd.length == 10 ? '${ymd.substring(8)}-${ymd.substring(5, 7)}-${ymd.substring(0, 4)}' : ymd;

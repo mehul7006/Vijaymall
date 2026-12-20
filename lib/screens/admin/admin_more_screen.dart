@@ -93,6 +93,7 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('ticket', 'Barcode labels', '/admin/labels'),
                             _navRow('box', 'GST and HSN master', '/admin/gst-master'),
                             _navRow('card', 'Bank and settlements', '/admin/bank'),
+                            _navRow('wallet', 'Bank statement', '/admin/bank-statement'),
                             _navRow('coin', 'Expenses', '/admin/expenses'),
                             _navRow('bell', 'Push notifications', '/admin/push'),
                             _navRow('ticket', 'Coupons', '/admin/coupons'),

@@ -193,6 +193,7 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/flash-sales')) return 'Flash sales';
     if (route.startsWith('/admin/gst-master')) return 'GST and HSN master';
     if (route.startsWith('/admin/purchases')) return 'Purchases & suppliers';
+    if (route.startsWith('/admin/bank-statement')) return 'Bank statement';
     if (route.startsWith('/admin/bank')) return 'Bank and settlements';
     if (route.startsWith('/admin/expenses')) return 'Expenses';
     if (route.startsWith('/admin/salary') || route.startsWith('/admin/staff')) return 'Staff';
@@ -1526,6 +1527,7 @@ const List<_SideGroup> _adminGroups = [
         '/admin/purchases'),
     _SideItem('card', 'Bank and settlements', 'બેંક અને સેટલમેન્ટ',
         '/admin/bank'),
+    _SideItem('wallet', 'Bank statement', 'બેંક સ્ટેટમેન્ટ', '/admin/bank-statement'),
     _SideItem('coin', 'Expenses', 'ખર્ચ', '/admin/expenses'),
     _SideItem('card', 'Payment methods', 'ચુકવણી પદ્ધતિ', '/admin/payments'),
     _SideItem('coin', 'Credit (udhar)', 'ઉધાર', '/admin/credit'),
