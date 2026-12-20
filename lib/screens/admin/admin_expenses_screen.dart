@@ -10,6 +10,7 @@ import '../../state/app_state.dart' show money;
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
@@ -43,7 +44,7 @@ class AdminExpensesScreen extends StatefulWidget {
 
 String _rs(int paise) {
   final a = paise.abs();
-  return '₹${paise < 0 ? '-' : ''}${money(a ~/ 100)}.${(a % 100).toString().padLeft(2, '0')}';
+  return '${paise < 0 ? '-' : ''}${money(a ~/ 100)}.${(a % 100).toString().padLeft(2, '0')}';
 }
 
 String _day(DateTime d) =>
@@ -309,6 +310,17 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
                           ],
                         ]),
                       ],
+                      const SizedBox(height: 12),
+                      ReportDownloadButtons(
+                          path: '/admin/expenses/export',
+                          query: {
+                            if (_dates.$1 != null) 'from': _dates.$1!,
+                            if (_dates.$2 != null) 'to': _dates.$2!,
+                            if (_headId != null) 'headId': _headId!,
+                            if (_accountId != null) 'moneyAccountId': _accountId!,
+                            'includeCancelled': '$_showCancelled',
+                          },
+                          fileName: 'EXPENSES_${_dates.$1 ?? 'ALL'}_${_dates.$2 ?? ''}'),
                       const SizedBox(height: 12),
                       if (_loading && d == null)
                         const SkeletonRows(rows: 5)

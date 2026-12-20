@@ -579,13 +579,38 @@ class PaymentSessionDto {
 
 class DayDto {
   String? date;
-  int salesPaise;
 
-  DayDto({this.date, this.salesPaise = 0});
+  /// Counter + online.
+  int salesPaise;
+  int storePaise;
+  int onlinePaise;
+
+  DayDto({this.date, this.salesPaise = 0, this.storePaise = 0, this.onlinePaise = 0});
 
   DayDto.fromJson(Map<String, dynamic> j)
       : date = j['date']?.toString(),
-        salesPaise = (j['salesPaise'] as num?)?.toInt() ?? 0;
+        salesPaise = (j['salesPaise'] as num?)?.toInt() ?? 0,
+        storePaise = (j['storePaise'] as num?)?.toInt() ?? 0,
+        // an older server sent online orders only, as salesPaise
+        onlinePaise = (j['onlinePaise'] as num?)?.toInt() ??
+            (j['salesPaise'] as num?)?.toInt() ??
+            0;
+}
+
+/// A best seller of the last seven days, counter and online apart.
+class TopItemDto {
+  String? productId;
+  String name;
+  int storePaise;
+  int onlinePaise;
+  int totalPaise;
+
+  TopItemDto.fromJson(Map<String, dynamic> j)
+      : productId = j['productId']?.toString(),
+        name = j['name']?.toString() ?? '',
+        storePaise = (j['storePaise'] as num?)?.toInt() ?? 0,
+        onlinePaise = (j['onlinePaise'] as num?)?.toInt() ?? 0,
+        totalPaise = (j['totalPaise'] as num?)?.toInt() ?? 0;
 }
 
 class LowItemDto {
@@ -620,6 +645,9 @@ class DashboardDto {
   /// READY_FOR_PICKUP (includes `newOrders`); null when the server omits it.
   int? needsAction;
 
+  /// Best sellers of the last seven days (counter + online).
+  List<TopItemDto> topProducts = const [];
+
   DashboardDto({
     this.salesTodayPaise = 0,
     this.ordersToday = 0,
@@ -652,7 +680,11 @@ class DashboardDto {
         posRefundsTodayPaise = (j['posRefundsTodayPaise'] as num?)?.toInt() ?? 0,
         onlineRefundsTodayPaise =
             (j['onlineRefundsTodayPaise'] as num?)?.toInt() ?? 0,
-        needsAction = (j['needsAction'] as num?)?.toInt();
+        needsAction = (j['needsAction'] as num?)?.toInt(),
+        topProducts = (j['topProducts'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => TopItemDto.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
 }
 
 // ---------------------------------------------------------------------------
@@ -877,6 +909,13 @@ class ShopSettingDto {
   /// null when the server does not know them yet.
   String? shortcuts;
 
+  /// `GET /pos/shop`: how many product tiles the till shows before a search
+  /// (admin setting pos.tileCount, 20 by default).
+  int tileCount = 20;
+
+  /// `GET /pos/shop`: product ids fixed at the front of the till, in order.
+  List<String> pinnedProducts = const [];
+
   /// `GET /pos/shop`: a non-cash supplier payment / refund must name the
   /// bank account when several are active (true when the server does not
   /// say). False: the server falls back to the default account.
@@ -958,6 +997,11 @@ class ShopSettingDto {
         whatsappBillsEnabled = j['whatsappBillsEnabled'] as bool? ?? false,
         bankRequireAccount = j['bankRequireAccount'] as bool? ?? true,
         shortcuts = j['shortcuts']?.toString(),
+        tileCount = (j['tileCount'] as num?)?.toInt() ?? 20,
+        pinnedProducts = [
+          for (final x in (j['pinnedProducts'] as List? ?? const []))
+            if (x != null && x.toString().isNotEmpty) x.toString()
+        ],
         details = j['details']?.toString(),
         logoUrl = j['logoUrl']?.toString(),
         openHours = j['openHours']?.toString(),
@@ -1648,6 +1692,9 @@ class BillLineDto {
   int netPaise;
   int gstPercent;
 
+  /// The batch label this line was scanned from (billed at that batch's price).
+  String? batchCode;
+
   BillLineDto({
     this.productId,
     this.name,
@@ -1658,6 +1705,7 @@ class BillLineDto {
     this.discountPaise = 0,
     this.netPaise = 0,
     this.gstPercent = 0,
+    this.batchCode,
   });
 
   BillLineDto.fromJson(Map<String, dynamic> j)
@@ -1669,7 +1717,8 @@ class BillLineDto {
         linePaise = (j['linePaise'] as num?)?.toInt() ?? 0,
         discountPaise = (j['discountPaise'] as num?)?.toInt() ?? 0,
         netPaise = (j['netPaise'] as num?)?.toInt() ?? 0,
-        gstPercent = (j['gstPercent'] as num?)?.toInt() ?? 0;
+        gstPercent = (j['gstPercent'] as num?)?.toInt() ?? 0,
+        batchCode = j['batchCode']?.toString();
 }
 
 /// Server-side POS bill (`POST /pos/quote` → `BillView`).
@@ -2072,7 +2121,14 @@ class PosScanDto {
   int linePaise;
   LotInfoDto? lot;
 
-  PosScanDto({required this.product, this.qty = 1, this.linePaise = 0, this.lot});
+  /// Set when a batch label of a lot-priced item was scanned: the line is
+  /// billed at this batch's own price and taken from this batch.
+  String? batchCode;
+  String? batchNo;
+  int? batchPricePaise;
+
+  PosScanDto({required this.product, this.qty = 1, this.linePaise = 0, this.lot,
+      this.batchCode, this.batchNo, this.batchPricePaise});
 
   factory PosScanDto.fromJson(Map<String, dynamic> j) {
     final p = j['product'];
@@ -2083,6 +2139,11 @@ class PosScanDto {
       linePaise: (j['linePaise'] as num?)?.toInt() ?? 0,
       lot: j['lot'] is Map
           ? LotInfoDto.fromJson(Map<String, dynamic>.from(j['lot'] as Map))
+          : null,
+      batchCode: j['batch'] is Map ? (j['batch'] as Map)['code']?.toString() : null,
+      batchNo: j['batch'] is Map ? (j['batch'] as Map)['batchNo']?.toString() : null,
+      batchPricePaise: j['batch'] is Map
+          ? ((j['batch'] as Map)['pricePaise'] as num?)?.toInt()
           : null,
     );
   }

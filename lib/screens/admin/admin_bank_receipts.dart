@@ -6,6 +6,7 @@ import '../../data/bank_store.dart';
 import '../../nav/nav.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
@@ -494,6 +495,11 @@ class _ByAccountViewState extends State<_ByAccountView> {
               _pageNo = 0;
               _load();
             }),
+        const SizedBox(height: 10),
+        ReportDownloadButtons(
+            path: '/admin/bank-reports/receipts/export',
+            query: {'from': _range.fromText, 'to': _range.toText},
+            fileName: 'BANK_RECEIPTS_${_range.fromText}_${_range.toText}'),
         const SizedBox(height: 12),
         if (_loading && p == null)
           const SkeletonRows(rows: 3)

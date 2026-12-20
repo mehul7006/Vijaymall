@@ -30,6 +30,7 @@ class _AdminReferralScreenState extends State<AdminReferralScreen> {
   bool _saving = false;
   String? _error;
   bool _enabled = false;
+  bool _firstOrder = true;
   final _referrer = TextEditingController();
   final _referee = TextEditingController();
   final _minOrder = TextEditingController();
@@ -55,6 +56,7 @@ class _AdminReferralScreenState extends State<AdminReferralScreen> {
 
   void _fill(Map<String, dynamic> s) {
     _enabled = s['enabled'] == true;
+    _firstOrder = s['requireFirstOrder'] != false;
     _referrer.text = '${s['referrerCoins'] ?? 0}';
     _referee.text = '${s['refereeCoins'] ?? 0}';
     final rs = ((s['minOrderPaise'] as num? ?? 0) / 100);
@@ -120,6 +122,7 @@ class _AdminReferralScreenState extends State<AdminReferralScreen> {
         'maxPerMonth': perMonth,
         'joinDays': joinDays,
         'welcomeCoins': welcome,
+        'requireFirstOrder': _firstOrder,
       });
       if (!mounted) return;
       setState(() {
@@ -190,6 +193,23 @@ class _AdminReferralScreenState extends State<AdminReferralScreen> {
                         CardPanel(
                           title: gt('Coins'),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            Row(children: [
+                              Expanded(
+                                child: Text(gt('Coins only after the friend\'s first order'),
+                                    style: labelText(13.5, FontWeight.w800)),
+                              ),
+                              AppSwitch(value: _firstOrder, onChanged: (v) => setState(() => _firstOrder = v)),
+                            ]),
+                            const SizedBox(height: 4),
+                            Text(
+                                _firstOrder
+                                    ? gt('On: both get their coins when the friend\'s first order is delivered.')
+                                    : gt('Off: both get their coins as soon as the friend signs up with the code. No order needed. Keep the coins small: someone could open many accounts to collect them.'),
+                                style: labelText(12, FontWeight.w600, _firstOrder ? AppColors.ink3 : AppColors.red)),
+                            const SizedBox(height: 4),
+                            Text(gt('Welcome coins are given at sign-up either way. Press Save to apply.'),
+                                style: labelText(12, FontWeight.w600, AppColors.ink3)),
+                            const SizedBox(height: 12),
                             _num('Coins for the customer who shares the code', _referrer, 'referrerCoins'),
                             _num('Coins for the new friend who uses the code', _referee, 'refereeCoins'),
                             _num('Welcome coins at sign-up for the new friend (given at once)', _welcome, 'welcomeCoins', hint: '0 = none'),

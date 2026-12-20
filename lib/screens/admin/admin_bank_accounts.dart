@@ -10,6 +10,7 @@ import '../../data/validators.dart';
 import '../../nav/nav.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
@@ -641,8 +642,11 @@ class _AccountBookViewState extends State<AccountBookView> {
                     strong: true),
               ],
               const SizedBox(height: 10),
+              AppButton(gt('Open bank statement (day by day)'),
+                  icon: 'wallet', block: true, onTap: () => go('/admin/bank-statement?account=${widget.accountId}')),
+              const SizedBox(height: 8),
               AppButton('Add manual entry',
-                  icon: 'plus', block: true, onTap: _addEntry),
+                  icon: 'plus', variant: BtnVariant.secondary, block: true, onTap: _addEntry),
               const SizedBox(height: 8),
               AppButton(gt('Export CSV'),
                   variant: BtnVariant.secondary,
@@ -660,6 +664,11 @@ class _AccountBookViewState extends State<AccountBookView> {
               _pageNo = 0;
               _load();
             }),
+        const SizedBox(height: 10),
+        ReportDownloadButtons(
+            path: '/admin/money-accounts/${widget.accountId}/book/export',
+            query: {'from': _range.fromText, 'to': _range.toText},
+            fileName: 'ACCOUNT_BOOK_${_range.fromText}_${_range.toText}'),
         const SizedBox(height: 12),
         if (_loading && b == null)
           const SkeletonRows(rows: 4)

@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Stepper;
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
+import 'package:flutter/services.dart' show FilteringTextInputFormatter, LogicalKeyboardKey;
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../data/loose_item.dart';
@@ -39,6 +39,7 @@ import 'pos_extras.dart';
 import 'pos_offline_ui.dart';
 import 'pos_shortcuts.dart';
 import 'pos_terminal.dart';
+import 'pos_tiles.dart';
 
 /// `#/admin/pos` — the counter till.
 ///
@@ -73,6 +74,9 @@ class _PosBodyState extends State<_PosBody> {
 
   /// Ticket lines: `{'productId': String, 'qty': int}` (the wire `Item`).
   final List<Map<String, dynamic>> _items = [];
+
+  /// Batch number and price of each scanned batch label, for the bill line.
+  final Map<String, (String, int?)> _batches = {};
 
   /// Payment lines already locked in for a split/hybrid sale, each
   /// `{'mode': String, 'amountPaise': int, 'reference': String?}`. The line
@@ -686,7 +690,8 @@ class _PosBodyState extends State<_PosBody> {
   /// a scanned scale label already carries its grams. The line can never go
   /// above the stock on hand: the quantity is capped and "Only N in stock" is
   /// shown instead.
-  Future<void> _add(AppState state, PosProductDto p, {int? qty}) async {
+  Future<void> _add(AppState state, PosProductDto p,
+      {int? qty, String? batchCode}) async {
     if (p.productId == null) return;
     if (_blockedByMachine()) return;
     final id = p.productId!;
@@ -700,9 +705,15 @@ class _PosBodyState extends State<_PosBody> {
     final stock = PosOffline.instance.offline
         ? 1000000000
         : (p.qtyOnHand < 0 ? 0 : p.qtyOnHand);
-    final idx = _items.indexWhere((it) => it['productId'] == id);
+    // A scanned batch label keeps a line of its own (billed at that batch's
+    // price); stock is counted over every line of the product.
+    final idx = _items.indexWhere(
+        (it) => it['productId'] == id && it['batchCode'] == batchCode);
     final have = idx >= 0 ? (_items[idx]['qty'] as int) : 0;
-    final room = stock - have;
+    final all = _items
+        .where((it) => it['productId'] == id)
+        .fold<int>(0, (t, it) => t + ((it['qty'] as num?)?.toInt() ?? 0));
+    final room = stock - all;
     if (room <= 0) {
       showToast(_stockMsg(p, stock), 'error');
       return;
@@ -722,7 +733,11 @@ class _PosBodyState extends State<_PosBody> {
       if (idx >= 0) {
         _items[idx]['qty'] = have + take;
       } else {
-        _items.add({'productId': id, 'qty': take});
+        _items.add({
+          'productId': id,
+          'qty': take,
+          if (batchCode != null) 'batchCode': batchCode,
+        });
       }
     });
     _quote(state);
@@ -1003,7 +1018,10 @@ class _PosBodyState extends State<_PosBody> {
     if (scan != null) {
       _search.clear();
       scan.product.lot ??= scan.lot;
-      await _add(state, scan.product, qty: scan.qty);
+      if (scan.batchCode != null) {
+        _batches[scan.batchCode!] = (scan.batchNo ?? '', scan.batchPricePaise);
+      }
+      await _add(state, scan.product, qty: scan.qty, batchCode: scan.batchCode);
       state.posLoadProducts();
       _announceAdded(scan.product, scan.qty);
       return;
@@ -1660,15 +1678,16 @@ class _PosBodyState extends State<_PosBody> {
     unawaited(_autoPrintSlip(state, sale));
   }
 
-  /// When the admin has "Print the payment slip automatically" on, the bill
-  /// goes to the printer as soon as the payment succeeds, on the paper the
-  /// cashier last chose. A failure only shows a hint; Print stays available.
+  /// When the admin has "Ask to print the bill" on, the till asks Yes / No after each bill and prints on Yes,
+  /// on the paper the cashier last chose.
+  /// A failure only shows a hint; Print stays available.
   Future<void> _autoPrintSlip(AppState state, SaleRecordDto sale) async {
     final id = sale.id;
     if (id == null || !(state.posShop?.autoPrintPaymentSlip ?? true)) return;
     // No browser print outside the web build: skip quietly (the Receipt
     // button still offers Copy).
     if (!kIsWeb) return;
+    if (!await _askPrint(sale.invoiceNo ?? '')) return;
     final w = posReceiptWidth();
     final (r, _) = await posTry((api) => api.getReceipt(id, width: w));
     if (!mounted || r == null) return;
@@ -1741,9 +1760,42 @@ class _PosBodyState extends State<_PosBody> {
     unawaited(_autoPrintOffline(state, entry));
   }
 
+  /// After a bill: "Print the bill?" Yes (Enter) prints, No (Esc) does not.
+  /// The Receipt button can still print it later.
+  Future<bool> _askPrint(String invoiceNo) async {
+    if (!mounted) return false;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.enter): () => Navigator.pop(ctx, true),
+          const SingleActivator(LogicalKeyboardKey.numpadEnter): () => Navigator.pop(ctx, true),
+          const SingleActivator(LogicalKeyboardKey.keyY): () => Navigator.pop(ctx, true),
+          const SingleActivator(LogicalKeyboardKey.keyN): () => Navigator.pop(ctx, false),
+        },
+        child: Focus(
+          autofocus: true,
+          child: AlertDialog(
+            title: Text(gt('Print the bill?')),
+            content: Text([
+              if (invoiceNo.isNotEmpty) invoiceNo,
+              gt('Enter = Yes, Esc = No'),
+            ].join('\n')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(gt('No'))),
+              FilledButton(autofocus: true, onPressed: () => Navigator.pop(ctx, true), child: Text(gt('Yes, print'))),
+            ],
+          ),
+        ),
+      ),
+    );
+    return yes == true;
+  }
+
   /// The offline twin of [_autoPrintSlip].
   Future<void> _autoPrintOffline(AppState state, Map<String, dynamic> entry) async {
     if (!kIsWeb || !(state.posShop?.autoPrintPaymentSlip ?? true)) return;
+    if (!await _askPrint('')) return;
     final w = posReceiptWidth();
     if (!await printReceiptDto(
         ReceiptDto(
@@ -2240,10 +2292,22 @@ class _PosBodyState extends State<_PosBody> {
   // UI
   // -------------------------------------------------------------------------
 
+  /// The till's tiles: the admin's fixed items first (in their order), then
+  /// the rest; before a search only the first [ShopSettingDto.tileCount].
   List<PosProductDto> _visible(AppState state) {
     final q = _search.text.trim().toLowerCase();
-    final list = state.posProducts;
-    if (q.isEmpty) return list;
+    final pins = state.posShop?.pinnedProducts ?? const <String>[];
+    final all = state.posProducts;
+    final List<PosProductDto> list;
+    if (pins.isEmpty) {
+      list = all;
+    } else {
+      final byId = {for (final p in all) p.productId: p};
+      final first = [for (final id in pins) if (byId[id] != null) byId[id]!];
+      final pinned = pins.toSet();
+      list = [...first, ...all.where((p) => !pinned.contains(p.productId))];
+    }
+    if (q.isEmpty) return list.take((state.posShop?.tileCount ?? 20).clamp(1, 500)).toList();
     return list.where((p) {
       final name = (p.name ?? '').toLowerCase();
       final gu = (p.nameGu ?? '').toLowerCase();
@@ -2498,8 +2562,23 @@ class _PosBodyState extends State<_PosBody> {
                 ? gt('No GST')
                 : '${gt('GST')} ${p.gstPercent}%');
     final unit = weighed ? gt('per kg') : '';
+    final fixed = state.posShop?.pinnedProducts.contains(p.productId) ?? false;
     return SizedBox(
       width: width,
+      child: Stack(children: [
+        _tileBody(state, p, tag, unit, out),
+        if (fixed)
+          const Positioned(
+            top: 6,
+            right: 6,
+            child: Icon(Icons.push_pin, size: 16, color: AppColors.red),
+          ),
+      ]),
+    );
+  }
+
+  Widget _tileBody(AppState state, PosProductDto p, String tag, String unit, bool out) {
+    return SizedBox(
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
@@ -2590,7 +2669,7 @@ class _PosBodyState extends State<_PosBody> {
 
   Widget _findPanel(AppState state, List<PosProductDto> products) {
     final q = _search.text.trim();
-    final shown = products.take(150).toList();
+    final shown = products.take(500).toList();
     final noHit = q.isNotEmpty && _scanMsg.isNotEmpty && products.isEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2628,6 +2707,25 @@ class _PosBodyState extends State<_PosBody> {
                     fontWeight: FontWeight.w700,
                     color: AppColors.goldInk)),
           ),
+        ],
+        if (state.isBackendAdmin && q.isEmpty) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: Text(
+                '${shown.length} ${gt('tiles')} · ${(state.posShop?.pinnedProducts ?? const []).length} ${gt('fixed')}',
+                style: const TextStyle(fontFamily: AppTheme.uiFont, fontSize: 13, color: AppColors.ink2),
+              ),
+            ),
+            AppButton(gt('Set tiles'),
+                icon: 'settings',
+                size: BtnSize.sm,
+                variant: BtnVariant.secondary,
+                onTap: () async {
+                  final saved = await showPosTilesSheet(context);
+                  if (saved && mounted) setState(() {});
+                }),
+          ]),
         ],
         const SizedBox(height: 14),
         LayoutBuilder(builder: (context, c) {
@@ -3822,9 +3920,14 @@ class _PosBodyState extends State<_PosBody> {
     final it = _items[i];
     final id = it['productId']?.toString() ?? '';
     final qty = (it['qty'] as num?)?.toInt() ?? 1;
+    final batchCode = it['batchCode']?.toString();
+    final batch = batchCode == null ? null : _batches[batchCode];
     // One basket row can come back as SEVERAL bill lines (a lot price change
-    // or a flash sale splits it into price runs): group them by product.
-    final runs = state.posBill?.lines.where((l) => l.productId == id).toList() ??
+    // or a flash sale splits it into price runs): group them by product,
+    // and by batch label for a line scanned from one.
+    final runs = state.posBill?.lines
+            .where((l) => l.productId == id && l.batchCode == batchCode)
+            .toList() ??
         const <BillLineDto>[];
     final billLine = runs.isEmpty ? null : runs.first;
     PosProductDto? known = _known[id];
@@ -3841,7 +3944,8 @@ class _PosBodyState extends State<_PosBody> {
     // Weighed lines hold grams: step 100 g and show the weight in kg.
     final weighed = (billLine?.soldBy ?? known?.soldBy) == 'WEIGHT';
     final step = weighed ? 100 : 1;
-    final unitPaise = billLine?.unitPricePaise ?? known?.pricePaise;
+    final unitPaise =
+        billLine?.unitPricePaise ?? batch?.$2 ?? known?.pricePaise;
     final unitText = runs.length > 1
         ? runs
             .map((l) =>
@@ -3902,6 +4006,13 @@ class _PosBodyState extends State<_PosBody> {
                         height: 1.3,
                         fontWeight: FontWeight.w700,
                         color: AppColors.ink)),
+                if (batch != null && batch.$1.isNotEmpty)
+                  Text('${gt('Batch')} ${batch.$1}',
+                      style: const TextStyle(
+                          fontFamily: AppTheme.uiFont,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.navy)),
                 if (unitText.isNotEmpty)
                   Text(unitText,
                       style: const TextStyle(

@@ -8,6 +8,7 @@ import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
@@ -121,6 +122,11 @@ class _LotsExpiringTabState extends State<LotsExpiringTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              ReportDownloadButtons(
+                  path: '/admin/stock/expiring/export',
+                  query: {if (_days != null) 'days': '$_days'},
+                  fileName: 'EXPIRING_STOCK'),
+              const SizedBox(height: 10),
               ChipRail(children: [
                 for (final d in const [0, 7, 30, 60, 90])
                   Padding(
@@ -261,6 +267,9 @@ class _LotsValuationTabState extends State<LotsValuationTab> {
           setState(() => _group = g);
           _load();
         }),
+        const SizedBox(height: 10),
+        ReportDownloadButtons(
+            path: '/admin/stock/valuation/export', query: {'groupBy': _group}, fileName: 'STOCK_VALUE_${_group.toUpperCase()}'),
         const SizedBox(height: 12),
         if (_loading && v == null)
           const SkeletonRows(rows: 4)
@@ -485,6 +494,11 @@ class _LotsMarginTabState extends State<LotsMarginTab> {
           ],
         ),
         if (_rangeError != null) LotsNote(_rangeError!, error: true),
+        const SizedBox(height: 10),
+        ReportDownloadButtons(
+            path: '/admin/reports/margin/export',
+            query: {'groupBy': _group, 'from': lYmd(_from), 'to': lYmd(_to)},
+            fileName: 'MARGIN_${lYmd(_from)}_${lYmd(_to)}'),
         const SizedBox(height: 12),
         LotsNote(
             gt('Revenue is before tax and net of returns. While stock with unknown cost exists, the margin is an upper bound (see Stock value).'),

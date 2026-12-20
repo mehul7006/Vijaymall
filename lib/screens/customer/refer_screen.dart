@@ -66,9 +66,11 @@ Future<void> autoApplyInstallReferral({bool gu = false}) async {
     final r = await api.apply(code, source: 'LINK');
     LocalStore.set('vsm.refer.autoDone', '1');
     final welcome = (r['welcomeCoins'] as num?)?.toInt() ?? 0;
+    final now = r['appliedStatus'] == 'REWARDED';
+    final total = welcome + (now ? ((r['refereeCoins'] as num?)?.toInt() ?? 0) : 0);
     showToast(gu
-        ? 'મિત્રનો કોડ $code લાગુ થયો.${welcome > 0 ? ' $welcome સ્વાગત કોઈન્સ મળ્યા.' : ''} પહેલો ઓર્ડર મળ્યા પછી ${r['refereeCoins']} કોઈન્સ.'
-        : "Your friend's code $code was added.${welcome > 0 ? ' $welcome welcome coins added.' : ''} ${r['refereeCoins']} more coins after your first order.");
+        ? 'મિત્રનો કોડ $code લાગુ થયો.${total > 0 ? ' $total કોઈન્સ મળ્યા.' : ''}${now ? '' : ' પહેલો ઓર્ડર મળ્યા પછી ${r['refereeCoins']} કોઈન્સ.'}'
+        : "Your friend's code $code was added.${total > 0 ? ' $total coins added.' : ''}${now ? '' : ' ${r['refereeCoins']} more coins after your first order.'}");
   } catch (_) {
     // try again at the next sign-in
   }
@@ -160,15 +162,21 @@ class _ReferralCodeBoxState extends State<ReferralCodeBox> {
         title: gu ? 'મિત્રનો રેફરલ કોડ (વૈકલ્પિક)' : "Friend's referral code (optional)",
         child: applied.isNotEmpty
             ? Text(
-                gu
-                    ? 'કોડ $applied લાગુ થયો. પહેલો ઓર્ડર મળ્યા પછી ${m['refereeCoins']} કોઈન્સ મળશે.'
-                    : 'Code $applied added. You get ${m['refereeCoins']} coins when your first order is delivered.',
+                m['appliedStatus'] == 'REWARDED'
+                    ? (gu ? 'કોડ $applied લાગુ થયો. તમારા કોઈન્સ વોલેટમાં ઉમેરાઈ ગયા.' : 'Code $applied added. Your coins are in your wallet.')
+                    : (gu
+                        ? 'કોડ $applied લાગુ થયો. પહેલો ઓર્ડર મળ્યા પછી ${m['refereeCoins']} કોઈન્સ મળશે.'
+                        : 'Code $applied added. You get ${m['refereeCoins']} coins when your first order is delivered.'),
                 style: labelText(13.5, FontWeight.w700, AppColors.green))
             : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text(
-                    gu
-                        ? 'મિત્રનો કોડ લખો અને${welcome > 0 ? ' હમણાં $welcome કોઈન્સ અને' : ''} પહેલા ઓર્ડર પછી ${m['refereeCoins']} કોઈન્સ મેળવો.'
-                        : "Type a friend's code to get${welcome > 0 ? ' $welcome coins now and' : ''} ${m['refereeCoins']} coins after your first order.",
+                    m['requireFirstOrder'] == false
+                        ? (gu
+                            ? 'મિત્રનો કોડ લખો અને હમણાં જ ${welcome + ((m['refereeCoins'] as num?)?.toInt() ?? 0)} કોઈન્સ મેળવો.'
+                            : "Type a friend's code and get ${welcome + ((m['refereeCoins'] as num?)?.toInt() ?? 0)} coins right away.")
+                        : (gu
+                            ? 'મિત્રનો કોડ લખો અને${welcome > 0 ? ' હમણાં $welcome કોઈન્સ અને' : ''} પહેલા ઓર્ડર પછી ${m['refereeCoins']} કોઈન્સ મેળવો.'
+                            : "Type a friend's code to get${welcome > 0 ? ' $welcome coins now and' : ''} ${m['refereeCoins']} coins after your first order."),
                     style: labelText(13, FontWeight.w600, AppColors.ink2)),
                 const SizedBox(height: 8),
                 AppField(
@@ -292,9 +300,11 @@ class _ReferScreenState extends State<ReferScreen> {
         _m = m;
         _applying = false;
       });
-      showToast(gu
-          ? 'કોડ લાગુ થયો. પહેલો ઓર્ડર મળ્યા પછી તમને ${m['refereeCoins']} કોઈન્સ મળશે.'
-          : 'Code added. You get ${m['refereeCoins']} coins when your first order is delivered.');
+      showToast(m['appliedStatus'] == 'REWARDED'
+          ? (gu ? 'કોડ લાગુ થયો. તમારા કોઈન્સ વોલેટમાં ઉમેરાઈ ગયા.' : 'Code added. Your coins are in your wallet.')
+          : (gu
+              ? 'કોડ લાગુ થયો. પહેલો ઓર્ડર મળ્યા પછી તમને ${m['refereeCoins']} કોઈન્સ મળશે.'
+              : 'Code added. You get ${m['refereeCoins']} coins when your first order is delivered.'));
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -391,6 +401,12 @@ class _ReferScreenState extends State<ReferScreen> {
           _step('1', gu ? 'તમારો કોડ મિત્રને મોકલો.' : 'Send your code to a friend.'),
           _step('2',
               gu ? 'મિત્ર એપમાં જોડાઈને ${m['joinDays']} દિવસમાં, પહેલા ઓર્ડર પહેલાં કોડ લખે.' : 'Your friend joins the app and types the code within ${m['joinDays']} days, before their first order.'),
+          if (m['requireFirstOrder'] == false)
+            _step('3',
+                gu
+                    ? 'મિત્ર કોડ લખે કે તરત તમને ${m['referrerCoins']} અને મિત્રને ${m['refereeCoins']} કોઈન્સ મળે. કોઈ ઓર્ડરની જરૂર નથી.'
+                    : 'As soon as your friend enters the code, you get ${m['referrerCoins']} coins and your friend gets ${m['refereeCoins']}. No order needed.')
+          else
           _step('3',
               gu
                   ? 'મિત્રનો પહેલો ઓર્ડર${minRs > 0 ? ' (₹$minRs કે વધુ)' : ''} મળ્યા પછી તમને ${m['referrerCoins']} અને મિત્રને ${m['refereeCoins']} કોઈન્સ મળે.'
@@ -402,7 +418,7 @@ class _ReferScreenState extends State<ReferScreen> {
         title: gu ? 'તમારા રેફરલ' : 'Your referrals',
         child: Row(children: [
           _stat(gu ? 'જોડાયા' : 'Joined', '${m['invited'] ?? 0}'),
-          _stat(gu ? 'ઓર્ડર કર્યો' : 'Ordered', '${m['rewarded'] ?? 0}'),
+          _stat(m['requireFirstOrder'] == false ? (gu ? 'કોઈન્સ મળ્યા' : 'Rewarded') : (gu ? 'ઓર્ડર કર્યો' : 'Ordered'), '${m['rewarded'] ?? 0}'),
           _stat(gu ? 'મળેલા કોઈન્સ' : 'Coins earned', '${m['coinsEarned'] ?? 0}'),
           _stat(gu ? 'બાકી કોઈન્સ' : 'Coins pending', '${m['pendingCoins'] ?? 0}'),
         ]),

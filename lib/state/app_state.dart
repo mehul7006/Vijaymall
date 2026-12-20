@@ -5184,6 +5184,19 @@ class AppState extends ChangeNotifier {
     _startLiveOrders();
   }
 
+  /// Fetches the dashboard figures again (counter and online sales). The
+  /// dashboard screen calls this when it opens and every minute while open.
+  Future<void> refreshDashboard() async {
+    if (!isBackendAdmin) return;
+    try {
+      adminDashboard = await Api.instance.admin.dashboard();
+      weekSales = _weekFromDashboard(adminDashboard!);
+      _changed();
+    } catch (_) {
+      // keep the figures already shown
+    }
+  }
+
   List<WeekSale> _weekFromDashboard(DashboardDto d) {
     const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     return d.last7Days.map((day) {

@@ -1,7 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../data/api/api_service.dart' show paiseToRupees;
-import '../../data/api/dto.dart' show DashboardDto;
+import '../../data/api/dto.dart' show DashboardDto, TopItemDto;
 import '../../data/seed_data.dart' as seed;
 import '../../nav/nav.dart';
 import '../../provider/state_scope.dart';
@@ -17,9 +19,35 @@ import '../../widgets/controls.dart';
 import '../../widgets/panels.dart';
 import '../../state/gu_strings.dart';
 
-/// `#/admin` — dashboard: today's KPIs, recent orders and stock alerts.
-class AdminDashboardScreen extends StatelessWidget {
+/// `#/admin` — dashboard: today's KPIs, store and online sales apart and
+/// together, recent orders and stock alerts. The figures are fetched again
+/// when the screen opens, every minute while it is open and on pull-down.
+class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
+
+  @override
+  State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
+}
+
+class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final state = StateScope.of(context);
+      state.refreshDashboard();
+      _timer = Timer.periodic(const Duration(seconds: 60), (_) => state.refreshDashboard());
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,7 +71,9 @@ class AdminDashboardScreen extends StatelessWidget {
                   bell: true,
                   onBell: () => showAdminAlerts(context),
                 ),
-                ScreenScroll(child: _DashBody(state: state, top: top, alerts: alerts)),
+                ScreenScroll(
+                    onRefresh: state.refreshDashboard,
+                    child: _DashBody(state: state, top: top, alerts: alerts)),
               ],
             ),
             const AdminNav(active: 'dashboard'),
@@ -360,26 +390,66 @@ class _DashBody extends StatelessWidget {
   /// plus refunds on returned online orders. Refunds are listed apart and are
   /// not taken off the sales figures; the net line does that.
   Widget _counterToday(DashboardDto d) {
-    final refunds = d.posRefundsTodayPaise + d.onlineRefundsTodayPaise;
+    String rs(int p) => money(paiseToRupees(p));
+    final storeNet = d.posSalesTodayPaise - d.posRefundsTodayPaise;
+    final onlineNet = d.salesTodayPaise - d.onlineRefundsTodayPaise;
     return CardPanel(
-      title: gt('Counter today'),
-      child: Column(
-        children: [
-          BillRow('Counter sales',
-              money(paiseToRupees(d.posSalesTodayPaise))),
-          BillRow('Counter bills', '${d.posBillsToday}'),
-          BillRow('Counter refunds',
-              money(paiseToRupees(d.posRefundsTodayPaise))),
-          BillRow('Online refunds',
-              money(paiseToRupees(d.onlineRefundsTodayPaise))),
-          if (refunds > 0)
-            BillRow(
-                'Online + counter sales, net of refunds',
-                money(paiseToRupees(d.salesTodayPaise +
-                    d.posSalesTodayPaise -
-                    refunds))),
-        ],
-      ),
+      title: gt('Today: store and online'),
+      child: Column(children: [
+        _splitRow(gt('Sales'), [gt('Store'), gt('Online'), gt('Total')], head: true),
+        _splitRow(gt('Sales'), [
+          rs(d.posSalesTodayPaise),
+          rs(d.salesTodayPaise),
+          rs(d.posSalesTodayPaise + d.salesTodayPaise)
+        ]),
+        _splitRow(gt('Bills / orders'), [
+          '${d.posBillsToday}',
+          '${d.ordersToday}',
+          '${d.posBillsToday + d.ordersToday}'
+        ]),
+        _splitRow(gt('Refunds'), [
+          rs(d.posRefundsTodayPaise),
+          rs(d.onlineRefundsTodayPaise),
+          rs(d.posRefundsTodayPaise + d.onlineRefundsTodayPaise)
+        ]),
+        _splitRow(gt('Net sales'), [rs(storeNet), rs(onlineNet), rs(storeNet + onlineNet)],
+            strong: true),
+      ]),
+    );
+  }
+
+  /// `2026-12-17` -> `Thu 17`.
+  static String _dayLabel(String? ymd) {
+    final d = DateTime.tryParse(ymd ?? '');
+    if (d == null) return ymd ?? '';
+    const dow = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return '${gt(dow[d.weekday - 1])} ${d.day}';
+  }
+
+  /// One row of a Store | Online | Total table; [head] draws the header.
+  static Widget _splitRow(String label, List<String> cells, {bool head = false, bool strong = false}) {
+    final style = TextStyle(
+        fontFamily: AppTheme.uiFont,
+        fontSize: head ? 11.5 : 13,
+        fontWeight: head || strong ? FontWeight.w800 : FontWeight.w600,
+        color: head ? AppColors.ink3 : AppColors.ink);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      decoration: BoxDecoration(
+          border: Border(
+              top: strong ? const BorderSide(color: AppColors.line) : BorderSide.none,
+              bottom: head ? const BorderSide(color: AppColors.line) : BorderSide.none)),
+      child: Row(children: [
+        Expanded(flex: 4, child: Text(head ? '' : label, style: style)),
+        for (var i = 0; i < cells.length; i++)
+          Expanded(
+              flex: 3,
+              child: Text(cells[i],
+                  textAlign: TextAlign.right,
+                  style: i == cells.length - 1 && !head
+                      ? style.copyWith(fontWeight: FontWeight.w800, color: AppColors.navy)
+                      : style)),
+      ]),
     );
   }
 
@@ -409,8 +479,11 @@ class _DashBody extends StatelessWidget {
       // The order list holds only the newest 50: once more exist on the
       // server, today's figures come from GET /admin/dashboard instead.
       final srv = state.canLoadMoreOrders ? state.adminDashboard : null;
-      final todaySales =
-          srv != null ? paiseToRupees(srv.salesTodayPaise) : state.dashboardSales();
+      final dashNow = state.adminDashboard;
+      // Store + online together, from the server when it has answered.
+      final todaySales = dashNow != null
+          ? paiseToRupees(dashNow.salesTodayPaise + dashNow.posSalesTodayPaise)
+          : state.dashboardSales();
       double? delta;
       if (amounts.length >= 2) {
         delta = pctDelta(amounts.last, amounts[amounts.length - 2]);
@@ -423,7 +496,7 @@ class _DashBody extends StatelessWidget {
       final pending = (dash?.needsAction ?? 0) > localPending
           ? dash!.needsAction!
           : localPending;
-      final todayCount = srv?.ordersToday ?? state.todayOrders().length;
+      final todayCount = srv?.ordersToday ?? dashNow?.ordersToday ?? state.todayOrders().length;
       final lowCount = alerts.length;
 
       final kpis = <Widget>[
@@ -431,7 +504,7 @@ class _DashBody extends StatelessWidget {
           icon: 'chart',
           tint: AppColors.green,
           bg: AppColors.greenTint,
-          label: gt('Sales today'),
+          label: gt('Sales today (store + online)'),
           value: money(todaySales),
           deltaPct: delta,
           deltaHint: gt('vs yesterday'),
@@ -442,7 +515,7 @@ class _DashBody extends StatelessWidget {
           icon: 'box',
           tint: AppColors.navy,
           bg: AppColors.navyTint,
-          label: gt('Orders today'),
+          label: gt('Online orders today'),
           value: '$todayCount',
           onTap: () => go('/admin/orders?day=today'),
         ),
@@ -528,7 +601,7 @@ class _DashBody extends StatelessWidget {
                                     fontWeight: FontWeight.w800,
                                     color: AppColors.ink)),
                             const SizedBox(height: 2),
-                            Text(gt('Revenue by day · 7 day view'),
+                            Text(gt('Store + online, by day · 7 day view'),
                                 style: const TextStyle(
                                     fontFamily: AppTheme.uiFont,
                                     fontSize: 11,
@@ -547,14 +620,40 @@ class _DashBody extends StatelessWidget {
                     ],
                     semanticsLabel: gt('This week’s sales'),
                   ),
+                  if (dashNow != null && dashNow.last7Days.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    _splitRow('', [gt('Store'), gt('Online'), gt('Total')], head: true),
+                    for (final d in dashNow.last7Days.reversed)
+                      _splitRow(_dayLabel(d.date), [
+                        money(paiseToRupees(d.storePaise)),
+                        money(paiseToRupees(d.onlinePaise)),
+                        money(paiseToRupees(d.storePaise + d.onlinePaise)),
+                      ]),
+                    _splitRow(gt('7 days'), [
+                      money(paiseToRupees(dashNow.last7Days.fold<int>(0, (t, d) => t + d.storePaise))),
+                      money(paiseToRupees(dashNow.last7Days.fold<int>(0, (t, d) => t + d.onlinePaise))),
+                      money(paiseToRupees(dashNow.last7Days.fold<int>(0, (t, d) => t + d.storePaise + d.onlinePaise))),
+                    ], strong: true),
+                  ],
                 ],
               ),
       );
 
-      final tp = _topProducts();
-      final maxRev = tp.isEmpty ? 1.0 : tp.first.value.rev;
+      final serverTop = dashNow?.topProducts ?? const <TopItemDto>[];
+      final tp = serverTop.isNotEmpty
+          ? [
+              for (final t in serverTop)
+                MapEntry(t.name, (qty: 0, rev: paiseToRupees(t.totalPaise).toDouble()))
+            ]
+          : _topProducts();
+      final maxRev = tp.isEmpty || tp.first.value.rev <= 0 ? 1.0 : tp.first.value.rev;
+      String topNote(int i) {
+        if (serverTop.isEmpty) return '${tp[i].value.qty} ${gt('sold')}';
+        final t = serverTop[i];
+        return '${gt('Store')} ${money(paiseToRupees(t.storePaise))} · ${gt('Online')} ${money(paiseToRupees(t.onlinePaise))}';
+      }
       final topCard = CardPanel(
-        title: gt('Top products'),
+        title: serverTop.isNotEmpty ? gt('Top products · last 7 days') : gt('Top products'),
         child: tp.isEmpty
             ? Padding(
                 padding: const EdgeInsets.symmetric(vertical: 12),
@@ -621,7 +720,7 @@ class _DashBody extends StatelessWidget {
                                           ? AppColors.red
                                           : AppColors.navy2)),
                               const SizedBox(width: 8),
-                              Text('${tp[i].value.qty} ${gt('sold')}',
+                              Text(topNote(i),
                                   style: const TextStyle(
                                       fontFamily: AppTheme.uiFont,
                                       fontSize: 10.5,

@@ -48,6 +48,8 @@ class AppIcons {
     'close': '<path d="M6 6l12 12M18 6 6 18"/>',
     'share':
         '<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="m8.2 10.8 7.6-4M8.2 13.2l7.6 4"/>',
+    'download':
+        '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14"/>',
     'truck':
         '<path d="M3 6.5h11v11H3z"/><path d="M14 10h4l3 3v4.5h-7"/><circle cx="7" cy="18.5" r="1.8"/><circle cx="17.5" cy="18.5" r="1.8"/>',
     'store':

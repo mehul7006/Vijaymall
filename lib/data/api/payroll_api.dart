@@ -17,6 +17,20 @@ class PayrollApi {
 
   static const _p = '/admin/payroll';
 
+  /// `GET /admin/payroll/logins` — worker id → the cashier login (user id) they sign in with.
+  Future<Map<String, String>> logins() async {
+    final raw = await Api.instance.client.get('$_p/logins');
+    return {
+      for (final x in (raw as List? ?? const []))
+        if (x is Map && x['staffId'] != null && x['userId'] != null) x['staffId'].toString(): x['userId'].toString(),
+    };
+  }
+
+  /// `PUT /admin/payroll/staff/{id}/login` — links the worker to a cashier login, or unlinks with null. Salary is not touched.
+  Future<void> setLogin(String staffId, String? userId) async {
+    await Api.instance.client.put('$_p/staff/$staffId/login', body: {'userId': userId});
+  }
+
   Future<PayrollListing> list() async {
     final raw = await Api.instance.client.get('$_p/staff');
     return PayrollListing.fromJson(_map(raw));

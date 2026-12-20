@@ -12,6 +12,7 @@ import '../../state/app_state.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
@@ -271,6 +272,15 @@ class _CreditBodyState extends State<_CreditBody> {
                               onChanged: (_) => _onSearch(),
                             ),
                             const SizedBox(height: 10),
+                            ReportDownloadButtons(
+                                path: '/admin/credit/accounts/export',
+                                query: {
+                                  'outstandingOnly': '${_view == 'dues'}',
+                                  if (_view == 'credit') 'eligibleOnly': 'true',
+                                  if (_q.text.trim().isNotEmpty) 'q': _q.text.trim(),
+                                },
+                                fileName: 'UDHAR_ACCOUNTS'),
+                            const SizedBox(height: 10),
                             ChipRail(children: [
                               for (final v in const ['credit', 'dues', 'all'])
                                 Padding(
@@ -427,6 +437,17 @@ class _CreditBodyState extends State<_CreditBody> {
               _loadReport();
             },
           ),
+          const SizedBox(height: 10),
+          ReportDownloadButtons(
+              path: '/admin/reports/credit/export',
+              query: {
+                if (_sel.apiFrom != null && _sel.apiFrom!.isNotEmpty) ...{
+                  'from': _sel.apiFrom!,
+                  if (_sel.apiTo != null && _sel.apiTo!.isNotEmpty) 'to': _sel.apiTo!,
+                } else
+                  'period': _sel.apiPeriod ?? 'week',
+              },
+              fileName: 'UDHAR_REPORT'),
           const SizedBox(height: 10),
           if (r == null)
             (_reportError == null

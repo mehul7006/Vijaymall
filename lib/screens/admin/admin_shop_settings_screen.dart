@@ -17,6 +17,7 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
 import '../../state/gu_strings.dart';
+import 'expiry_required_card.dart';
 
 /// `#/admin/shop-settings` — store details (name/address/phone/GST/UTR).
 ///
@@ -484,6 +485,8 @@ class _ShopSettingsBodyState extends State<_ShopSettingsBody> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      const ExpiryRequiredCard(),
                       const SizedBox(height: 14),
                       CardPanel(
                         title: gt('Barcode label details'),

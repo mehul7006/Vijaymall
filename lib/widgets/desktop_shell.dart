@@ -193,11 +193,15 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/flash-sales')) return 'Flash sales';
     if (route.startsWith('/admin/gst-master')) return 'GST and HSN master';
     if (route.startsWith('/admin/purchases')) return 'Purchases & suppliers';
+    if (route.startsWith('/admin/bank-statement')) return 'Bank statement';
     if (route.startsWith('/admin/bank')) return 'Bank and settlements';
     if (route.startsWith('/admin/expenses')) return 'Expenses';
-    if (route.startsWith('/admin/salary')) return 'Staff salary';
+    if (route.startsWith('/admin/salary') || route.startsWith('/admin/staff')) return 'Staff';
     if (route.startsWith('/admin/sales-register')) return 'Sales register';
     if (route.startsWith('/admin/gst-report')) return 'GST monthly computation';
+    if (route.startsWith('/admin/financials')) return 'Profit and loss, balance sheet';
+    if (route.startsWith('/admin/day-book')) return 'Day book (rojmel)';
+    if (route.startsWith('/admin/expiry-report')) return 'Expiry report';
     if (route.startsWith('/admin/referral')) return 'Refer and earn';
     if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
     if (route.startsWith('/admin/whatsapp')) return 'WhatsApp messages';
@@ -1513,6 +1517,7 @@ const List<_SideGroup> _adminGroups = [
     _SideItem('box', 'GST and HSN master', 'GST અને HSN માસ્ટર', '/admin/gst-master'),
     _SideItem('box', 'Stock lots and expiry', 'સ્ટોક લૉટ અને એક્સપાયરી',
         '/admin/stock-lots'),
+    _SideItem('clock', 'Expiry report', 'એક્સપાયરી રિપોર્ટ', '/admin/expiry-report'),
     _SideItem('refresh', 'Stock movement', 'સ્ટોક હિલચાલ',
         '/admin/stock-report'),
     _SideItem('box', 'Low stock', 'ઓછો સ્ટોક', '/admin/counter?tab=low'),
@@ -1522,6 +1527,7 @@ const List<_SideGroup> _adminGroups = [
         '/admin/purchases'),
     _SideItem('card', 'Bank and settlements', 'બેંક અને સેટલમેન્ટ',
         '/admin/bank'),
+    _SideItem('wallet', 'Bank statement', 'બેંક સ્ટેટમેન્ટ', '/admin/bank-statement'),
     _SideItem('coin', 'Expenses', 'ખર્ચ', '/admin/expenses'),
     _SideItem('card', 'Payment methods', 'ચુકવણી પદ્ધતિ', '/admin/payments'),
     _SideItem('coin', 'Credit (udhar)', 'ઉધાર', '/admin/credit'),
@@ -1530,13 +1536,14 @@ const List<_SideGroup> _adminGroups = [
   _SideGroup('people', 'People', 'લોકો', [
     _SideItem('users', 'Customers', 'ગ્રાહકો', '/admin/customers'),
     _SideItem('users', 'Staff', 'સ્ટાફ', '/admin/staff'),
-    _SideItem('coin', 'Staff salary', 'સ્ટાફ પગાર', '/admin/salary'),
     _SideItem('bell', 'Push notifications', 'પુશ નોટિફિકેશન', '/admin/push'),
   ]),
   _SideGroup('reports', 'Reports and counter', 'રિપોર્ટ અને કાઉન્ટર', [
     _SideItem('chart', 'Reports', 'રિપોર્ટ', '/admin/reports'),
     _SideItem('ticket', 'Sales register', 'વેચાણ રજિસ્ટર', '/admin/sales-register'),
+    _SideItem('wallet', 'Day book (rojmel)', 'રોજમેળ', '/admin/day-book'),
     _SideItem('chart', 'GST monthly computation', 'GST માસિક ગણતરી', '/admin/gst-report'),
+    _SideItem('wallet', 'Profit and loss, balance sheet', 'નફો-નુકસાન, સરવૈયું', '/admin/financials'),
     _SideItem('gift', 'Refer and earn', 'રેફર કરો અને કમાઓ', '/admin/referral'),
     _SideItem('clock', 'Cash drawer shifts', 'કેશ ડ્રોઅર શિફ્ટ',
         '/admin/counter?tab=shifts'),

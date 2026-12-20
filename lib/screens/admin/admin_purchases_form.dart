@@ -21,6 +21,7 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
 import '../../widgets/gst_picker.dart';
+import 'typed_date_field.dart';
 import 'admin_purchases_common.dart';
 import 'admin_purchases_newitem.dart';
 import 'admin_purchases_reports.dart' show showPriceHistory;
@@ -239,6 +240,9 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
   }
   bool _busy = false;
 
+  /// The admin made the expiry date compulsory on every purchase line.
+  bool _expiryReq = false;
+
   @override
   void initState() {
     super.initState();
@@ -248,6 +252,9 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
     _store.defaultGstMode().then((m) {
       if (mounted && _lines.isEmpty) setState(() => _gstMode = m);
     });
+    _store.api.expiryRequired().then((on) {
+      if (mounted) setState(() => _expiryReq = on);
+    }).catchError((_) {});
     final sid = widget.supplierId;
     if (sid != null && sid.isNotEmpty) {
       _store.api.supplier(sid).then((s) {
@@ -662,6 +669,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
       } else if (q != null && q + f > 1000000) {
         err['$p.freeQty'] = gt('Paid + free units can be 1,000,000 at most');
       }
+      if (_expiryReq && l.expiry == null) err['$p.expiryDate'] = gt('Expiry date is required');
       if (c == null) {
         err['$p.unitCostPaise'] = gt('Enter the cost per unit (before tax)');
       } else if (c > 100000000) {
@@ -924,28 +932,18 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
 
   Widget _dateField(String label, String? value, ValueChanged<String?> onPick,
       {String? error, String hint = '', DateTime? last, bool clearable = false}) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      GestureDetector(
-        onTap: () async {
-          final r = await pickYmd(context, value, last: last);
-          if (r != null) onPick(r);
-        },
-        child: AbsorbPointer(
-          child: AppField(
-            label: label,
-            value: value == null ? hint : pDate(value),
-            readOnly: true,
-            error: error,
-          ),
-        ),
-      ),
-      if (clearable && value != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: AppLink('Clear', onTap: () => onPick(null)),
-        ),
-    ]);
+    // Type dd-mm-yyyy or use the calendar button. Emptying a box that may
+    // not be empty keeps the last date (the callers ignore null there).
+    return TypedDateField(
+      label: gt(label),
+      value: value,
+      onChanged: onPick,
+      error: error,
+      hint: hint,
+      last: last,
+    );
   }
+
 
   Widget _supplierCard() {
     return CardPanel(
@@ -1222,6 +1220,19 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
               error: _e('$p.unitCostPaise'),
               onChanged: (_) => setState(() {})),
         ]),
+        if (_expiryReq)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: FieldRow(children: [
+              _dateField('${gt('Expiry date')} *', l.expiry, (v) => setState(() {
+                    l.expiry = v;
+                    _err.remove('$p.expiryDate');
+                    _err.remove('expiryDate');
+                  }),
+                  hint: gt('Pick the expiry date'), last: DateTime(DateTime.now().year + 10), error: _e('$p.expiryDate')),
+              const SizedBox.shrink(),
+            ]),
+          ),
         if (weighed)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1288,7 +1299,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
           ),
         ..._priceWarnings(l, x),
         const SizedBox(height: 6),
-        AppLink(l.more ? 'Hide discount, HSN, MRP, batch, dates' : 'Discount, HSN, MRP, batch, packed on, expiry',
+        AppLink(l.more ? 'Hide discount, HSN, MRP, batch, dates' : (_expiryReq ? 'Discount, HSN, MRP, batch, packed on' : 'Discount, HSN, MRP, batch, packed on, expiry'),
             onTap: () => setState(() => l.more = !l.more)),
         if (l.more) _moreFields(l, p),
       ]),
@@ -1407,9 +1418,12 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
             controller: l.batch,
             maxLength: 40,
             error: _e('$p.batchNo')),
-        _dateField('Expiry date', l.expiry,
-            (v) => setState(() => l.expiry = v),
-            hint: '', last: DateTime(DateTime.now().year + 10), clearable: true),
+        if (_expiryReq)
+          const SizedBox.shrink()
+        else
+          _dateField('Expiry date', l.expiry,
+              (v) => setState(() => l.expiry = v),
+              hint: '', last: DateTime(DateTime.now().year + 10), clearable: true),
       ]),
       const SizedBox(height: 8),
       FieldRow(children: [

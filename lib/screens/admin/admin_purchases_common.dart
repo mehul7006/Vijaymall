@@ -1,3 +1,4 @@
+import '../../widgets/h_scroll.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -416,8 +417,7 @@ class GstSlabTable extends StatelessWidget {
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      HScroll(
         child: Column(children: [
           line([gt('GST'), gt('Taxable'), 'CGST', 'SGST', 'IGST', gt('Cess')],
               head: true),

@@ -1,10 +1,11 @@
+import '../../widgets/report_download.dart';
+import '../../widgets/h_scroll.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../data/api/gst_report_api.dart';
 import '../../data/ist.dart';
-import '../../data/purchase_file_view.dart' show downloadBytes;
 import '../../nav/nav.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
@@ -33,7 +34,6 @@ class _AdminGstReportScreenState extends State<AdminGstReportScreen> {
   Map<String, dynamic>? _data;
   String? _error;
   bool _loading = true;
-  bool _downloading = false;
   bool _sending = false;
 
   // CA e-mail and the automatic switch
@@ -49,11 +49,11 @@ class _AdminGstReportScreenState extends State<AdminGstReportScreen> {
     _load();
   }
 
-  /// Last month first, then the 11 before it, as `2026-11`.
+  /// This month (so far) first, then the [n] before it, as `2026-11`.
   static List<String> _lastMonths(int n) {
     final now = istNow();
     return [
-      for (var i = 1; i <= n; i++)
+      for (var i = 0; i <= n; i++)
         () {
           final d = DateTime(now.year, now.month - i, 1);
           return '${d.year}-${d.month.toString().padLeft(2, '0')}';
@@ -62,9 +62,10 @@ class _AdminGstReportScreenState extends State<AdminGstReportScreen> {
   }
 
   static const _names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  static String _label(String ym) {
+  String _label(String ym) {
     final p = ym.split('-');
-    return '${_names[int.parse(p[1]) - 1]} ${p[0]}';
+    final name = '${gt(_names[int.parse(p[1]) - 1])} ${p[0]}';
+    return ym == _months.first ? '$name (${gt('so far')})' : name;
   }
 
   Future<void> _load() async {
@@ -88,20 +89,6 @@ class _AdminGstReportScreenState extends State<AdminGstReportScreen> {
         _error = e is ApiException ? e.message : gt('Could not load the GST report');
         _loading = false;
       });
-    }
-  }
-
-  Future<void> _download() async {
-    setState(() => _downloading = true);
-    try {
-      final bytes = await _api.excel(_month);
-      final ok = downloadBytes(bytes, 'GST_COMPUTATION_$_month.xlsx',
-          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      showToast(ok ? gt('Excel file downloaded') : gt('Could not download the file here.'), ok ? 'success' : 'error');
-    } catch (e) {
-      showToast(e is ApiException ? e.message : gt('Could not download the file'), 'error');
-    } finally {
-      if (mounted) setState(() => _downloading = false);
     }
   }
 
@@ -183,7 +170,7 @@ class _AdminGstReportScreenState extends State<AdminGstReportScreen> {
                   ]),
                   const SizedBox(height: 12),
                   Wrap(spacing: 10, runSpacing: 10, children: [
-                    AppButton(gt('Download Excel'), icon: 'download', loading: _downloading, onTap: _download),
+                    ReportDownloadButtons(path: '/admin/reports/gst-computation/export', query: {'month': _month}, fileName: 'GST_COMPUTATION_$_month'),
                     AppButton(gt('E-mail to CA now'),
                         variant: BtnVariant.secondary, loading: _sending, onTap: _send),
                   ]),
@@ -298,8 +285,7 @@ class _AdminGstReportScreenState extends State<AdminGstReportScreen> {
       title: title,
       child: rows.isEmpty
           ? Text(gt('Nothing in this month.'), style: labelText(13, FontWeight.w600, AppColors.ink3))
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+          : HScroll(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: 640),
                 child: Table(
