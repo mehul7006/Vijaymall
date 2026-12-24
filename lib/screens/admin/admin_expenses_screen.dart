@@ -6,6 +6,8 @@ import '../../data/api/expense_api.dart';
 import '../../data/api/payroll_api.dart';
 import '../../data/bank_store.dart';
 import '../../data/ist.dart';
+import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/app_state.dart' show money;
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
@@ -32,7 +34,10 @@ bool isSalaryHead(String name) => name.toLowerCase().contains('salary');
 /// comes off that account's balance at once (it shows in the account's book,
 /// Bank and settlements > Accounts). Cancelling puts the money back.
 class AdminExpensesScreen extends StatefulWidget {
-  const AdminExpensesScreen({super.key, this.payStaffId});
+  const AdminExpensesScreen({super.key, this.payStaffId, this.addNow = false});
+
+  /// Opens the add form straight away (`#/admin/expenses?add=1`).
+  final bool addNow;
 
   /// Opens the add form straight away as a salary paid to this worker
   /// (`#/admin/expenses?payStaff={id}`, from the staff salary page).
@@ -78,7 +83,14 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
     BankStore.instance.loadAccounts();
     _load().then((_) {
       final id = widget.payStaffId;
-      if (id != null && mounted) _add(payStaffId: id);
+      if (id != null && mounted && StateScope.read(context).can('SALARY')) {
+        _add(payStaffId: id);
+      } else if (widget.addNow && mounted) {
+        // back to the plain page, so the key works again
+        _add().then((_) {
+          if (mounted) Nav.instance.replace('/admin/expenses');
+        });
+      }
     });
   }
 
@@ -245,6 +257,8 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
   @override
   Widget build(BuildContext context) {
     final d = _data;
+    final admin = StateScope.of(context).can('SALARY');
+    final manage = StateScope.of(context).can('EXPENSE_MANAGE');
     final accounts = BankStore.instance.active(const ['CASH', 'BANK', 'UPI', 'CARD_TERMINAL', 'GATEWAY']);
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -253,7 +267,9 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
           children: [
             AdminHead(
               title: gt('Expenses'),
-              sub: gt('Rent, electricity, salary and other money paid out'),
+              sub: gt(admin
+                  ? 'Rent, electricity, salary and other money paid out'
+                  : 'Rent, electricity and other money paid out'),
               bell: false,
               actions: [
                 Padding(
@@ -290,8 +306,10 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
                           _showCancelled = !_showCancelled;
                           _load();
                         }),
-                        const SizedBox(width: 6),
-                        AppChip(gt('Manage heads'), small: true, selected: false, onTap: _manageHeads),
+                        if (manage) ...[
+                          const SizedBox(width: 6),
+                          AppChip(gt('Manage heads'), small: true, selected: false, onTap: _manageHeads),
+                        ],
                       ]),
                       if (accounts.length > 1 || _accountId != null) ...[
                         const SizedBox(height: 8),
@@ -311,7 +329,7 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
                         ]),
                       ],
                       const SizedBox(height: 12),
-                      ReportDownloadButtons(
+                      if (admin) ReportDownloadButtons(
                           path: '/admin/expenses/export',
                           query: {
                             if (_dates.$1 != null) 'from': _dates.$1!,
@@ -352,7 +370,9 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
                           EmptyState(
                             icon: 'info',
                             title: gt('No expenses yet'),
-                            copy: gt('Add rent, electricity, salary or any other money paid out. Pick where it was paid from: cash, a bank, UPI, a card machine or online payments.'),
+                            copy: gt(admin
+                                ? 'Add rent, electricity, salary or any other money paid out. Pick where it was paid from: cash, a bank, UPI, a card machine or online payments.'
+                                : 'Add rent, electricity or any other money paid out. Pick where it was paid from: cash, a bank, UPI, a card machine or online payments.'),
                           ),
                         for (final e in _items) _row(e),
                         if (_hasMore)
@@ -407,7 +427,7 @@ class _AdminExpensesScreenState extends State<AdminExpensesScreen> {
         Text(_rs(e.amountPaise),
             style: _t(15, FontWeight.w800, e.cancelled ? AppColors.ink3 : AppColors.red3)
                 .copyWith(decoration: e.cancelled ? TextDecoration.lineThrough : null)),
-        if (!e.cancelled)
+        if (!e.cancelled && StateScope.of(context).can('EXPENSE_MANAGE'))
           IconButton(
             tooltip: gt('Cancel expense'),
             icon: const Icon(Icons.undo, size: 20, color: AppColors.ink3),
@@ -476,6 +496,7 @@ class _ExpenseFormState extends State<_ExpenseForm> {
   }
 
   Future<void> _loadStaff() async {
+    if (!StateScope.read(context).can('SALARY')) return;
     try {
       final l = await PayrollApi.instance.list();
       if (!mounted) return;
@@ -610,6 +631,8 @@ class _ExpenseFormState extends State<_ExpenseForm> {
   Widget build(BuildContext context) {
     final accounts = BankStore.instance.active(const ['CASH', 'BANK', 'UPI', 'CARD_TERMINAL', 'GATEWAY']);
     final d = _date;
+    final admin = StateScope.of(context).can('SALARY');
+    final manage = StateScope.of(context).can('EXPENSE_MANAGE');
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       child: SingleChildScrollView(
@@ -617,9 +640,10 @@ class _ExpenseFormState extends State<_ExpenseForm> {
           Text(gt('What for'), style: _t(13, FontWeight.w800, AppColors.ink2)),
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 8, children: [
+            // salaries need their own right
             for (final h in _heads)
-              AppChip(h.name, small: true, selected: _headId == h.id, onTap: () => setState(() => _headId = h.id)),
-            AppChip('+ New head', small: true, selected: false, onTap: _newHead),
+              if (admin || !isSalaryHead(h.name)) AppChip(h.name, small: true, selected: _headId == h.id, onTap: () => setState(() => _headId = h.id)),
+            if (manage) AppChip('+ New head', small: true, selected: false, onTap: _newHead),
           ]),
           _error('headId'),
           if (_salary) ...[

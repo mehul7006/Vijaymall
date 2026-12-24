@@ -10,6 +10,7 @@ import '../../data/purchase_store.dart';
 import '../../data/validators.dart';
 import '../../data/web_file_picker.dart';
 import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
@@ -478,7 +479,9 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
             ),
         const SizedBox(height: 10),
         if (p.duePaise > 0)
-          AppButton('Add payment', icon: 'plus', block: true, onTap: _addPayment)
+          StateScope.of(context).can('PAY_MONEY')
+              ? AppButton('Add payment', icon: 'plus', block: true, onTap: _addPayment)
+              : Text(gt('The admin pays what is left on this bill.'), style: pSub)
         else
           Text(
               p.duePaise < 0
@@ -554,11 +557,13 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                 child: AppButton('Replace',
                     variant: BtnVariant.secondary,
                     onTap: _busy ? null : _upload)),
-            const SizedBox(width: 8),
-            Expanded(
-                child: AppButton('Remove',
-                    variant: BtnVariant.secondary,
-                    onTap: _busy ? null : _removeFile)),
+            if (StateScope.of(context).can('PURCHASE_MANAGE')) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                  child: AppButton('Remove',
+                      variant: BtnVariant.secondary,
+                      onTap: _busy ? null : _removeFile)),
+            ],
           ])
         else
           AppButton('Upload invoice file',

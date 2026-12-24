@@ -6,17 +6,21 @@ import 'data/api/api_service.dart';
 import 'data/api/session_store.dart';
 import 'data/app_version.dart';
 import 'data/cart_store.dart';
+import 'data/favourite_menu.dart';
 import 'data/seed_data.dart' as seed;
 import 'data/shortcut_hub.dart';
 import 'data/shortcuts.dart';
 import 'data/store_profile_cache.dart';
-import 'nav/nav.dart' show Nav, go, rootNavKey;
+import 'nav/nav.dart' show Nav, go, rootNavKey, rootSheetContext;
 import 'nav/router.dart';
 import 'provider/state_scope.dart';
+import 'screens/admin/pos_shortcuts.dart' show showShortcutList;
 import 'state/app_state.dart';
 import 'theme/app_colors.dart';
 import 'theme/app_theme.dart';
 import 'widgets/desktop_shell.dart';
+import 'widgets/favourite_menu_button.dart' show openFavouriteMenu;
+import 'widgets/popover.dart' show popoverIsOpen;
 import 'widgets/toast.dart';
 import 'widgets/version_widgets.dart';
 
@@ -76,6 +80,7 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
     _state.addListener(_watchApiErrors);
     _state.addListener(_loadKeys);
     ShortcutHub.instance.add(_onKey);
+    Nav.instance.addListener(_checkRights);
     // If a real session was restored, adopt the user and (for admins) pull
     // live data from the backend once the first frame is up.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -99,6 +104,10 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
     });
   }
 
+  /// A cashier's rights may have been changed by the admin: look again when
+  /// another page is opened, at most twice a minute.
+  void _checkRights() => unawaited(_state.loadStaffRights(ifOlderThan: const Duration(seconds: 30)));
+
   bool _keysLoaded = false;
 
   /// The shop's shortcut keys, once for every staff sign-in.
@@ -106,18 +115,32 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
     final staff = _state.isBackendStaff;
     if (staff == _keysLoaded) return;
     _keysLoaded = staff;
-    if (staff) unawaited(_state.posLoadShop());
+    if (staff) {
+      unawaited(_state.posLoadShop());
+      unawaited(FavouriteMenu.instance.load());
+    } else {
+      FavouriteMenu.instance.clear();
+    }
   }
 
   /// Pages with a shortcut key, from any admin page.
   bool _onKey(String combo) {
     if (!_state.isAdminAllowed || !Nav.instance.route.startsWith('/admin')) return false;
     final a = ShopKeys.instance.actionOf(combo);
+    if (a?.id == 'app.favourites') {
+      // the same key closes it; with another window open, finish that first
+      if (popoverIsOpen || !(rootNavKey.currentState?.canPop() ?? false)) openFavouriteMenu();
+      return true;
+    }
+    if (a?.id == 'pos.keys') {
+      final ctx = rootSheetContext;
+      if (ctx != null && !(rootNavKey.currentState?.canPop() ?? false)) unawaited(showShortcutList(ctx));
+      return true;
+    }
     final to = a?.route;
     if (to == null) return false;
     // counter staff only have these pages; with a window open, finish that first
-    final open = _state.adminPagesAllowed ||
-        const ['/admin/pos', '/admin/orders', '/admin/shift'].contains(to);
+    final open = _state.mayOpen(to);
     if (open && !(rootNavKey.currentState?.canPop() ?? false)) go(to);
     return true;
   }
@@ -138,6 +161,7 @@ class _VijayMallAppState extends State<VijayMallApp> with WidgetsBindingObserver
     _state.removeListener(_watchApiErrors);
     _state.removeListener(_loadKeys);
     ShortcutHub.instance.remove(_onKey);
+    Nav.instance.removeListener(_checkRights);
     super.dispose();
   }
 

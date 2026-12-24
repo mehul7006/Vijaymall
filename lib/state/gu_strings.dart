@@ -1,4 +1,7 @@
 import 'gu_bank.dart';
+import '../nav/admin_menu.dart' show menuGu;
+import 'gu_accounts.dart';
+import 'gu_menu.dart';
 import 'gu_v120.dart';
 import 'gu_sales_register.dart';
 import 'gu_auditfix.dart';
@@ -46,7 +49,7 @@ String gt(String en) {
   if (fl != null) return fl;
   final pr = guPayroll[en] ?? guSalesRegister[en] ?? guSystem[en];
   if (pr != null) return pr;
-  final gb = guV120[en] ?? guBank[en] ?? kGuAuditFix[en] ?? guTillfix[en] ?? guBankfix[en] ?? guGst[en] ?? guGst2[en] ?? guCore10[en] ?? guCore20[en] ?? guCore40[en] ?? guP1[en] ?? guLots[en] ?? guLabels[en] ?? guCounter[en] ?? guPurchases[en] ?? guCore[en];
+  final gb = guV120[en] ?? guBank[en] ?? kGuAuditFix[en] ?? guTillfix[en] ?? guBankfix[en] ?? guGst[en] ?? guGst2[en] ?? guCore10[en] ?? guCore20[en] ?? guCore40[en] ?? guP1[en] ?? guLots[en] ?? guLabels[en] ?? guCounter[en] ?? guPurchases[en] ?? guCore[en] ?? guAccounts[en] ?? guMenu[en] ?? menuGu[en];
   if (gb != null) return gb;
   final pu = guPush[en];
   if (pu != null) return pu;

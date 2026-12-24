@@ -850,7 +850,8 @@ class _DetailBodyState extends State<_DetailBody> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (a != null) ...[
-                        _kv(gt('Owes'), _rs(a.balancePaise), bold: true),
+                        _kv(gt('Owes'), _rs(a.owesPaise), bold: true),
+                        if (a.advancePaise > 0) _kv(gt('Advance'), _rs(a.advancePaise)),
                         _kv(gt('Limit'), _rs(a.limitPaise)),
                         _kv(gt('Available'), _rs(a.availablePaise)),
                         if (a.blocked)

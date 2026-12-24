@@ -41,7 +41,23 @@ const posKeys = [
   KeyAction('pos.keys', 'Show all shortcut keys', 'Alt+K'),
 ];
 
-/// Pages that open with a key from any admin page.
+/// What works on every admin page, also on the POS page.
+const appKeys = [
+  KeyAction('app.favourites', 'Open my favourite menu', 'Alt+V'),
+];
+
+/// Forms that open with a key from any admin page.
+const quickKeys = [
+  KeyAction('do.purchase', 'New purchase', 'Alt+B', '/admin/purchases?new=1'),
+  KeyAction('do.receive', 'Receive money', 'Alt+I', '/admin/accounts?do=receive'),
+  KeyAction('do.pay', 'Pay money', 'Alt+O', '/admin/accounts?do=pay'),
+  KeyAction('do.account', 'New customer or supplier account', 'Alt+Y', '/admin/accounts?do=new'),
+  KeyAction('do.expense', 'Add expense', 'Alt+E', '/admin/expenses?add=1'),
+  KeyAction('do.product', 'New product', 'Alt+W', '/admin/product/new'),
+  KeyAction('do.pending', 'Pending bills', 'Alt+F', '/admin/accounts?tab=pending'),
+];
+
+/// Pages that open with a key from any admin page: every page of the sidebar.
 const pageKeys = [
   KeyAction('page.pos', 'POS till', 'Alt+1', '/admin/pos'),
   KeyAction('page.orders', 'Orders', 'Alt+2', '/admin/orders'),
@@ -53,16 +69,49 @@ const pageKeys = [
   KeyAction('page.customers', 'Customers', 'Alt+8', '/admin/customers'),
   KeyAction('page.shift', 'Cash drawer shift', 'Alt+9', '/admin/shift'),
   KeyAction('page.dashboard', 'Dashboard', 'Alt+0', '/admin'),
-  KeyAction('page.stockIn', 'Stock in and count', '', '/admin/stock-ops'),
-  KeyAction('page.expenses', 'Expenses', '', '/admin/expenses'),
-  KeyAction('page.bank', 'Bank and settlements', '', '/admin/bank'),
-  KeyAction('page.credit', 'Credit (udhar)', '', '/admin/credit'),
-  KeyAction('page.staff', 'Staff', '', '/admin/staff'),
-  KeyAction('page.printers', 'Printers', '', '/admin/printers'),
-  KeyAction('page.shop', 'Shop settings', '', '/admin/shop-settings'),
+  KeyAction('page.accounts', 'Accounts (customers, suppliers)', 'Alt+A', '/admin/accounts'),
+  KeyAction('page.stockIn', 'Stock in and count', 'Alt+Shift+S', '/admin/stock-ops'),
+  KeyAction('page.stockLots', 'Stock lots and expiry', 'Alt+L', '/admin/stock-lots'),
+  KeyAction('page.lowStock', 'Low stock', 'Alt+Shift+L', '/admin/counter?tab=low'),
+  KeyAction('page.expiry', 'Expiry report', 'Alt+Shift+X', '/admin/expiry-report'),
+  KeyAction('page.stockMove', 'Stock movement', 'Alt+Shift+M', '/admin/stock-report'),
+  KeyAction('page.categories', 'Categories', 'Alt+Shift+C', '/admin/categories'),
+  KeyAction('page.units', 'Units', 'Alt+Shift+N', '/admin/units'),
+  KeyAction('page.gstMaster', 'GST and HSN master', 'Alt+Shift+H', '/admin/gst-master'),
+  KeyAction('page.hotSale', 'Hot sale', 'Alt+H', '/admin/hot-sale'),
+  KeyAction('page.flash', 'Flash sales', 'Alt+Shift+F', '/admin/flash-sales'),
+  KeyAction('page.coupons', 'Coupons', 'Alt+Shift+O', '/admin/coupons'),
+  KeyAction('page.coins', 'Coin rules', 'Alt+Shift+K', '/admin/coins'),
+  KeyAction('page.expenses', 'Expenses', 'Alt+Shift+E', '/admin/expenses'),
+  KeyAction('page.bank', 'Bank and settlements', 'Alt+Shift+B', '/admin/bank'),
+  KeyAction('page.bankStatement', 'Bank statement', 'Alt+Shift+2', '/admin/bank-statement'),
+  KeyAction('page.payments', 'Payment methods', 'Alt+Shift+Y', '/admin/payments'),
+  KeyAction('page.credit', 'Credit (udhar)', 'Alt+Shift+U', '/admin/credit'),
+  KeyAction('page.refunds', 'Refunds', 'Alt+Shift+R', '/admin/system?tab=refunds'),
+  KeyAction('page.staff', 'Staff', 'Alt+Shift+W', '/admin/staff'),
+  KeyAction('page.rights', 'Cashier rights', 'Alt+Shift+T', '/admin/staff-rights'),
+  KeyAction('page.push', 'Push notifications', 'Alt+Shift+D', '/admin/push'),
+  KeyAction('page.dayBook', 'Day book (rojmel)', 'Alt+J', '/admin/day-book'),
+  KeyAction('page.gstReport', 'GST monthly computation', 'Alt+G', '/admin/gst-report'),
+  KeyAction('page.financials', 'Profit and loss, balance sheet', 'Alt+Z', '/admin/financials'),
+  KeyAction('page.referral', 'Refer and earn', 'Alt+Shift+G', '/admin/referral'),
+  KeyAction('page.shifts', 'Cash drawer shifts', 'Alt+Shift+9', '/admin/counter?tab=shifts'),
+  KeyAction('page.audit', 'Audit log', 'Alt+Shift+Q', '/admin/counter?tab=audit'),
+  KeyAction('page.anomalies', 'Payment problems', 'Alt+Shift+V', '/admin/counter?tab=anomalies'),
+  KeyAction('page.tillSync', 'Till sync and PIN', 'Alt+Shift+J', '/admin/counter?tab=sync'),
+  KeyAction('page.shop', 'Shop settings', 'Alt+Shift+1', '/admin/shop-settings'),
+  KeyAction('page.shopProfile', 'Shop profile and hours', 'Alt+Shift+Z', '/admin/system?tab=profile'),
+  KeyAction('page.whatsapp', 'WhatsApp messages', 'Alt+Shift+3', '/admin/whatsapp'),
+  KeyAction('page.printers', 'Printers', 'Alt+Shift+4', '/admin/printers'),
+  KeyAction('page.profile', 'My profile', 'Alt+Shift+5', '/admin/profile'),
+  KeyAction('page.updates', 'Version and updates', 'Alt+Shift+6', '/admin/updates'),
+  KeyAction('page.whatsappBills', 'WhatsApp bills', 'Alt+Shift+7', '/admin/whatsapp-bills'),
+  KeyAction('page.caches', 'Caches and logs', 'Alt+Shift+8', '/admin/system?tab=caches'),
+  KeyAction('page.shortcuts', 'Shortcut keys', 'Alt+Shift+0', '/admin/shortcuts'),
+  KeyAction('page.favourites', 'Favourite menu', 'Alt+Shift+P', '/admin/favourites'),
 ];
 
-const allKeys = [...posKeys, ...pageKeys];
+const allKeys = [...posKeys, ...appKeys, ...quickKeys, ...pageKeys];
 
 /// The shop's shortcut keys. They are saved on the server (setting
 /// `pos.shortcuts`, only what differs from the built-in keys) so every counter
@@ -80,6 +129,14 @@ class ShopKeys extends ChangeNotifier {
   Map<String, String> get all => withOwn(_own);
 
   String keyOf(String id) => all[id] ?? '';
+
+  /// The key that opens the page [route], '' when it has none.
+  String keyOfRoute(String route) {
+    for (final a in allKeys) {
+      if (a.route == route) return keyOf(a.id);
+    }
+    return '';
+  }
 
   /// What [combo] does, or null.
   KeyAction? actionOf(String combo) {

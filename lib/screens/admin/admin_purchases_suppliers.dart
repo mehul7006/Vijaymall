@@ -8,6 +8,7 @@ import '../../data/api/purchase_dto.dart';
 import '../../data/purchase_store.dart';
 import '../../data/validators.dart';
 import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
@@ -18,6 +19,9 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
+import '../../data/api/party_api.dart';
+import 'admin_accounts_forms.dart' show UnregisteredTick;
+import 'admin_accounts_screen.dart' show openParty;
 import 'admin_purchases_common.dart';
 
 /// Strips spaces, dashes and a `+91` / `91` prefix so a typed phone can be
@@ -174,8 +178,9 @@ class _SupplierRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // totalDuePaise is net of credit: the bills still to pay are that plus the credit.
-    final due = s.totalDuePaise + s.creditPaise;
+    // totalDuePaise is net of credit: the bills still to pay are that plus the
+    // credit. An old balance is on no bill.
+    final due = s.totalDuePaise + s.creditPaise + s.otherDuePaise;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => go('/admin/purchases?supplier=${s.id}'),
@@ -219,7 +224,9 @@ class _SupplierRow extends StatelessWidget {
             if (s.creditPaise > 0)
               Text('${gt('Credit')} ${pRs(s.creditPaise)}',
                   style: (due > 0 ? pSub : pHead).copyWith(color: AppColors.green)),
-            if (due <= 0 && s.creditPaise <= 0) Text(gt('Settled'), style: pSub),
+            if (s.advancePaise > 0)
+              Text('${gt('Advance')} ${pRs(s.advancePaise)}', style: pSub.copyWith(color: AppColors.green)),
+            if (due <= 0 && s.creditPaise <= 0 && s.advancePaise <= 0) Text(gt('Settled'), style: pSub),
             const SizedBox(height: 4),
             Text(gt('Open'), style: pSub.copyWith(color: AppColors.navy)),
           ]),
@@ -234,18 +241,22 @@ class _SupplierRow extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 Future<SupplierDto?> showSupplierForm(BuildContext context,
-    {SupplierDto? edit, String? presetName}) {
+    {SupplierDto? edit, String? presetName, bool pickExisting = false}) {
   return showAppSheet<SupplierDto>(
     context: context,
     title: edit == null ? gt('Add supplier') : gt('Edit supplier'),
-    builder: (ctx) => _SupplierForm(edit: edit, presetName: presetName),
+    builder: (ctx) => _SupplierForm(edit: edit, presetName: presetName, pickExisting: pickExisting),
   );
 }
 
 class _SupplierForm extends StatefulWidget {
   final SupplierDto? edit;
   final String? presetName;
-  const _SupplierForm({this.edit, this.presetName});
+
+  /// Opened from a purchase: a supplier that already exists is returned
+  /// instead of leaving the page.
+  final bool pickExisting;
+  const _SupplierForm({this.edit, this.presetName, this.pickExisting = false});
   @override
   State<_SupplierForm> createState() => _SupplierFormState();
 }
@@ -263,6 +274,18 @@ class _SupplierFormState extends State<_SupplierForm> {
   Map<String, String> _err = {};
   String? _existingId;
   bool _busy = false;
+  late bool _unregistered = widget.edit?.unregistered ?? false;
+
+  /// Mobile and GSTIN are compulsory (`supplier.detailsRequired`).
+  bool _required = true;
+
+  @override
+  void initState() {
+    super.initState();
+    PartyApi.instance.setup().then((s) {
+      if (mounted) setState(() => _required = s.supplierDetailsRequired);
+    }).catchError((_) {});
+  }
 
   @override
   void dispose() {
@@ -291,11 +314,12 @@ class _SupplierFormState extends State<_SupplierForm> {
     }
 
     chk('name', Validators.text(_name.text, label: 'Name', required: true, max: 120));
-    chk('gstin', Validators.gstin(_gstin.text));
+    if (!_unregistered) chk('gstin', Validators.gstin(_gstin.text, required: _required));
     chk('stateCode', _stateError());
-    // A phone already stored (maybe a landline) stays editable as it is.
-    if (_phone.text.trim() != (widget.edit?.phone ?? '').trim()) {
-      chk('phone', Validators.mobile(normPhone(_phone.text)));
+    // Unless details are compulsory, a phone already stored (maybe a
+    // landline) stays as it is.
+    if (_required || _phone.text.trim() != (widget.edit?.phone ?? '').trim()) {
+      chk('phone', Validators.mobile(normPhone(_phone.text), required: _required));
     }
     chk('address', Validators.text(_address.text, label: 'Address', max: 300));
     chk('paymentTermsDays',
@@ -304,10 +328,11 @@ class _SupplierFormState extends State<_SupplierForm> {
       setState(() => _err = {for (final e in local.entries) e.key: pgt(e.value)});
       return;
     }
-    final g = _gstin.text.trim().toUpperCase();
+    final g = _unregistered ? '' : _gstin.text.trim().toUpperCase();
     final body = {
       'name': _name.text.trim(),
       'gstin': g,
+      'unregistered': _unregistered,
       'stateCode': g.isNotEmpty ? g.substring(0, 2) : _state.text.trim(),
       'phone': _phone.text.trim() == (widget.edit?.phone ?? '').trim()
           ? _phone.text.trim()
@@ -329,13 +354,13 @@ class _SupplierFormState extends State<_SupplierForm> {
     } on ApiException catch (e) {
       if (!mounted) return;
       String? existing;
-      if (e.code == 'SUPPLIER_EXISTS' && e.payload is Map) {
+      if (const ['SUPPLIER_EXISTS', 'SUPPLIER_MOBILE_EXISTS', 'SUPPLIER_GSTIN_EXISTS'].contains(e.code) && e.payload is Map) {
         final d = (e.payload as Map)['details'];
         if (d is Map) existing = d['supplierId']?.toString();
       }
       if (e.code == 'IDEMPOTENCY_KEY_REUSED') _key = newIdempotencyKey();
       setState(() {
-        _err = e.fields.isNotEmpty ? e.fields : {'_': e.messageWithRef};
+        _err = e.fields.isNotEmpty ? {...e.fields, if (existing != null) '_': e.message} : {'_': e.messageWithRef};
         _existingId = existing;
         _busy = false;
       });
@@ -351,7 +376,7 @@ class _SupplierFormState extends State<_SupplierForm> {
 
   @override
   Widget build(BuildContext context) {
-    final hasGstin = _gstin.text.trim().length >= 2 &&
+    final hasGstin = !_unregistered && _gstin.text.trim().length >= 2 &&
         RegExp(r'^\d\d').hasMatch(_gstin.text.trim());
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       AppField(
@@ -362,7 +387,8 @@ class _SupplierFormState extends State<_SupplierForm> {
       const SizedBox(height: 10),
       FieldRow(flex: const [3, 2], children: [
         AppField(
-            label: 'GSTIN (optional)',
+            label: _required && !_unregistered ? 'GSTIN' : 'GSTIN (optional)',
+            readOnly: _unregistered,
             controller: _gstin,
             uppercase: true,
             maxLength: 15,
@@ -383,10 +409,17 @@ class _SupplierFormState extends State<_SupplierForm> {
             error: _fe(_err, 'stateCode')),
       ]),
       if (hasGstin) const PHint('The state follows the first two digits of the GSTIN.'),
+      const SizedBox(height: 8),
+      UnregisteredTick(
+          value: _unregistered,
+          onChanged: (v) => setState(() {
+                _unregistered = v;
+                if (v) _gstin.clear();
+              })),
       const SizedBox(height: 10),
       FieldRow(flex: const [3, 2], children: [
         AppField(
-            label: 'Mobile (optional)',
+            label: _required ? 'Mobile' : 'Mobile (optional)',
             controller: _phone,
             keyboardType: TextInputType.phone,
             maxLength: 20,
@@ -409,7 +442,16 @@ class _SupplierFormState extends State<_SupplierForm> {
       if (_existingId != null)
         Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: AppLink('Already exists - open it', onTap: () {
+          child: AppLink(widget.pickExisting ? 'Already exists - use it' : 'Already exists - open it', onTap: () async {
+            if (widget.pickExisting) {
+              try {
+                final s = await PurchaseStore.instance.api.supplier(_existingId!);
+                if (context.mounted) Navigator.of(context).pop(s);
+              } catch (e) {
+                showToast(purchaseError(e), 'error');
+              }
+              return;
+            }
             Navigator.of(context).pop();
             go('/admin/purchases?supplier=$_existingId');
           }),
@@ -642,6 +684,16 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
         return gt('Refund received');
       case 'CREDIT_USED':
         return gt('Credit used');
+      case 'PAYMENT_VOUCHER':
+        return gt('Payment voucher');
+      case 'RECEIPT_VOUCHER':
+        return gt('Money received');
+      case 'REVERSAL':
+        return gt('Cancelled entry');
+      case 'OPENING':
+        return gt('Opening balance');
+      case 'ADJUST':
+        return gt('Correction');
     }
     return k;
   }
@@ -649,6 +701,7 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
   @override
   Widget build(BuildContext context) {
     final s = _s;
+    final admin = StateScope.of(context).can('PURCHASE_MANAGE');
     return PurchasePage(
       title: s?.name ?? gt('Supplier'),
       sub: gt('Account, statement and refunds'),
@@ -666,14 +719,16 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
                         : Pill(label: gt('Inactive'), bg: AppColors.bg, fg: AppColors.ink2),
                     child: Column(children: [
                       PKv('Mobile', s.phone.isEmpty ? '-' : s.phone),
-                      PKv('GSTIN', s.gstin.isEmpty ? '-' : s.gstin),
+                      PKv('GSTIN', s.gstin.isNotEmpty ? s.gstin : s.unregistered ? gt('Unregistered') : '-'),
                       PKv('State', s.stateCode.isEmpty ? '-' : s.stateCode),
                       PKv('Address', s.address.isEmpty ? '-' : s.address),
                       PKv('Payment terms', '${s.paymentTermsDays} ${gt('days')}'),
                       PKv('Purchases', '${s.purchaseCount}'),
                       const Divider(height: 18, color: AppColors.line),
-                      PKv('Bills still to pay', pRs(s.balancePaise + s.creditPaise),
-                          color: s.balancePaise + s.creditPaise > 0 ? AppColors.red : AppColors.ink),
+                      PKv('Bills still to pay', pRs(s.totalDuePaise + s.creditPaise),
+                          color: s.totalDuePaise + s.creditPaise > 0 ? AppColors.red : AppColors.ink),
+                      if (s.otherDuePaise > 0) PKv('Old balance to pay', pRs(s.otherDuePaise), color: AppColors.red),
+                      if (s.advancePaise > 0) PKv('Advance not used yet', pRs(s.advancePaise), color: AppColors.green),
                       PKv('Credit available (credit notes)', pRs(s.creditPaise),
                           color: s.creditPaise > 0 ? AppColors.green : AppColors.ink),
                       PKv(
@@ -688,6 +743,10 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
                                 variant: BtnVariant.secondary, onTap: _edit)),
                         const SizedBox(width: 8),
                         Expanded(
+                            child: AppButton('Account and vouchers',
+                                variant: BtnVariant.secondary, onTap: () => openParty('SUPPLIER', s.id))),
+                        if (admin) const SizedBox(width: 8),
+                        if (admin) Expanded(
                             child: AppButton(s.active ? 'Switch off' : 'Switch on',
                                 variant: BtnVariant.secondary,
                                 loading: _busy,
@@ -699,7 +758,7 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
                           block: true,
                           disabled: !s.active,
                           onTap: () => go('/admin/purchases?new=1&supplier=${s.id}')),
-                      if (s.creditPaise > 0) ...[
+                      if (admin && s.creditPaise > 0) ...[
                         const SizedBox(height: 8),
                         AppButton('Record refund from supplier',
                             variant: BtnVariant.secondary,

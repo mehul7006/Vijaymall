@@ -446,7 +446,7 @@ Future<bool> editLotPrice(BuildContext context, LotRow lot) async {
               maxLength: 10,
               error: mrpErr),
           const SizedBox(height: 8),
-          Hint(gt('Used only when "Lot priced" is on for this product: the till and the online shop sell this lot at this price, oldest lot first. Leave blank to use the product price.')),
+          Hint(gt('The barcode printed for this lot bills this price at the till. Leave blank to use the product price.')),
           if (err != null) LotsNote(err!, error: true),
           const SizedBox(height: 14),
           AppButton('Save lot price',

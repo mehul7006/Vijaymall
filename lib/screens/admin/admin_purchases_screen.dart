@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/api/purchase_dto.dart';
 import '../../data/purchase_store.dart';
 import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
@@ -62,6 +63,8 @@ class _PurchasesHubState extends State<_PurchasesHub> {
 
   @override
   Widget build(BuildContext context) {
+    final admin = StateScope.of(context).can('REPORTS');
+    if (!admin && _tab == 'reports') _tab = 'purchases';
     return PurchasePage(
       title: gt('Purchases'),
       sub: gt('Suppliers, purchase bills with GST, payments and returns'),
@@ -73,7 +76,7 @@ class _PurchasesHubState extends State<_PurchasesHub> {
             ('returns', 'Returns'),
             ('reports', 'Reports'),
           ])
-            Padding(
+            if (admin || t.$1 != 'reports') Padding(
               padding: const EdgeInsets.only(right: 8),
               child: AppChip(t.$2,
                   selected: _tab == t.$1, onTap: () => setState(() => _tab = t.$1)),

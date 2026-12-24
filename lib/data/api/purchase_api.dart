@@ -306,22 +306,16 @@ class PurchaseApi {
     return j['soldBy'] == 'WEIGHT';
   }
 
-  /// Shop GST state code (decides IGST vs CGST+SGST); `24` when unknown.
-  Future<String> shopStateCode() async {
-    final j = Map<String, dynamic>.from(
-        await _client.get('/admin/shop-settings') as Map);
-    final s = '${j['stateCode'] ?? ''}'.trim();
-    return s.length == 2 ? s : '24';
-  }
-
   /// The admin's `purchase.expiryRequired`: every purchase line needs an
   /// expiry date (false when unknown).
-  Future<bool> expiryRequired() async {
+  Future<bool> expiryRequired() => _flag('purchase.expiryRequired', false);
+
+  Future<bool> _flag(String key, bool unknown) async {
     final raw = await _client.get('/admin/config');
-    var on = false;
+    var on = unknown;
     void scan(dynamic n) {
       if (n is Map) {
-        if (n['key'] == 'purchase.expiryRequired' && n['value'] != null) on = '${n['value']}'.toLowerCase() == 'true';
+        if (n['key'] == key && n['value'] != null) on = '${n['value']}'.toLowerCase() == 'true';
         n.values.forEach(scan);
       } else if (n is List) {
         n.forEach(scan);
@@ -330,26 +324,5 @@ class PurchaseApi {
 
     scan(raw);
     return on;
-  }
-
-  /// Shop default `purchase.gstMode` (REGULAR when unknown).
-  Future<String> defaultGstMode() async {
-    final raw = await _client.get('/admin/config');
-    String mode = 'REGULAR';
-    void scan(dynamic n) {
-      if (n is Map) {
-        if (n['key'] == 'purchase.gstMode' && n['value'] != null) {
-          mode = '${n['value']}'.toUpperCase();
-        }
-        n.values.forEach(scan);
-      } else if (n is List) {
-        n.forEach(scan);
-      }
-    }
-
-    scan(raw);
-    return const ['REGULAR', 'COMPOSITION', 'NONE'].contains(mode)
-        ? mode
-        : 'REGULAR';
   }
 }

@@ -60,6 +60,24 @@ class BankApi {
       MoneyAccount.fromJson(_m(await _client.post(
           '/admin/money-accounts/$id/${active ? 'activate' : 'deactivate'}')));
 
+  /// UPI, card and bank entries recorded without an account, and the bank
+  /// account new ones go to (null while the shop has no bank account).
+  Future<({int entries, int inPaise, int outPaise, String? priorityAccountId})>
+      untagged() async {
+    final j = _m(await _client.get('/admin/money-accounts/untagged'));
+    int n(String k) => (j[k] as num?)?.toInt() ?? 0;
+    return (
+      entries: n('entries'),
+      inPaise: n('inPaise'),
+      outPaise: n('outPaise'),
+      priorityAccountId: j['priorityAccountId']?.toString(),
+    );
+  }
+
+  /// Puts every entry without an account into bank account [id].
+  Future<void> takeUntagged(String id) =>
+      _client.post('/admin/money-accounts/$id/take-untagged');
+
   Future<void> deleteAccount(String id) =>
       _client.delete('/admin/money-accounts/$id');
 

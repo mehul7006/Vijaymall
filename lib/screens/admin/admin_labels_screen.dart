@@ -22,7 +22,7 @@ class AdminLabelsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = StateScope.of(context);
     // Writing templates is ADMIN only; the cashier prints and reads.
-    final canEdit = state.adminPagesAllowed;
+    final canEdit = state.can('LABEL_DESIGN');
     final tab = const {'print', 'templates', 'history'}.contains(query['tab'])
         ? query['tab']!
         : 'print';

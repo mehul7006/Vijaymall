@@ -31,7 +31,8 @@ class AppIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SvgPicture.string(
-      AppIcons.svg(name, size: size, sw: sw, color: colorHex(color)),
+      AppIcons.svg(name, size: size, sw: sw, color: colorHex(color))
+          .replaceAll('currentColor', colorHex(color)),
       width: size,
       height: size,
       semanticsLabel: name,

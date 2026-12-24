@@ -40,9 +40,15 @@ class SupplierDto {
   final String id, name, phone, gstin, stateCode, address, lastInvoiceNo;
   final int paymentTermsDays, purchaseCount, totalDuePaise, balancePaise,
       creditPaise;
-  final bool active;
+  final bool active, unregistered;
+
+  /// Money paid to the supplier that is not on any bill yet.
+  final int advancePaise;
   final String createdAt;
   final String? lastPurchaseAt;
+
+  /// Old balance the shop still has to pay that is not on any bill.
+  int get otherDuePaise => balancePaise > totalDuePaise ? balancePaise - totalDuePaise : 0;
 
   SupplierDto.fromJson(Map<String, dynamic> j)
       : id = _s(j['id']),
@@ -57,6 +63,8 @@ class SupplierDto {
         totalDuePaise = _i(j['totalDuePaise']),
         balancePaise = _i(j['balancePaise']),
         creditPaise = _i(j['creditPaise']),
+        advancePaise = _i(j['advancePaise']),
+        unregistered = j['unregistered'] == true,
         active = j['active'] != false,
         createdAt = _s(j['createdAt']),
         lastPurchaseAt = _sn(j['lastPurchaseAt']);

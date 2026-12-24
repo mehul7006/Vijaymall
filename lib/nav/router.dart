@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../screens/screen_builder.dart';
 import 'nav.dart';
+import '../widgets/desktop_shell.dart' show PageWidth;
 
 /// Hash-fragment route parser (`#/home` style URLs, like the prototype).
 class AppRouteParser extends RouteInformationParser<String> {
@@ -83,7 +84,7 @@ class AppRouterDelegate extends RouterDelegate<String> with ChangeNotifier {
       pages: [
         MaterialPage(
           key: ValueKey(route),
-          child: buildScreen(route),
+          child: PageWidth(route: route, child: buildScreen(route)),
         ),
       ],
       onDidRemovePage: (page) {},

@@ -2,6 +2,7 @@ import '../data/api/system_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../nav/admin_menu.dart';
 import '../nav/nav.dart';
 import 'rich_backdrop.dart';
 import '../provider/state_scope.dart';
@@ -17,6 +18,7 @@ import 'hover_label.dart';
 import 'popover.dart';
 import 'profile_menu.dart';
 import 'app_icon.dart';
+import 'favourite_menu_button.dart';
 import '../state/gu_strings.dart';
 
 /// Wide-screen (≥900px) chrome — the app renders as a real website instead of
@@ -36,7 +38,7 @@ class DesktopShell extends StatelessWidget {
   /// native builds switch to the site chrome at [breakpoint].
   static bool useSiteChrome(double width) => kIsWeb || width >= breakpoint;
 
-  static const List<String> _authRoutes = ['/splash', '/welcome', '/signin'];
+  static const List<String> authRoutes = ['/splash', '/welcome', '/signin'];
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +58,7 @@ class DesktopShell extends StatelessWidget {
       listenable: Nav.instance,
       builder: (context, _) {
         final path = Nav.instance.route.split('?').first;
-        if (_authRoutes.contains(path)) {
+        if (authRoutes.contains(path)) {
           return _AuthFrame(route: path, child: child);
         }
         final adminRoute = path == '/admin' || path.startsWith('/admin/');
@@ -82,7 +84,6 @@ class DesktopShell extends StatelessWidget {
         }
         final winW = MediaQuery.sizeOf(context).width;
         final showSidebar = isAdmin && DesktopShell.isWide(winW);
-        final maxContent = isAdmin ? 1400.0 : 1600.0;
         return RichBackdrop(
           child: Column(
             children: [
@@ -94,26 +95,9 @@ class DesktopShell extends StatelessWidget {
                     if (showSidebar)
                       _AdminSidebar(route: Nav.instance.route, state: state),
                     Expanded(
-                      // Same container as the title bar: customer pages are
-                      // centred in 1200 px, admin pages start right beside the
-                      // sidebar (no stray centering).
-                      child: LayoutBuilder(
-                        builder: (context, c) {
-                          final w = c.maxWidth < maxContent
-                              ? c.maxWidth
-                              : maxContent;
-                          return Align(
-                            alignment: isAdmin
-                                ? Alignment.topLeft
-                                : Alignment.topCenter,
-                            child: SizedBox(
-                              width: w,
-                              height: c.maxHeight,
-                              child: child,
-                            ),
-                          );
-                        },
-                      ),
+                      // The page is held to its width by [PageWidth], inside the
+                      // Navigator, so dropdowns and sheets have the whole area.
+                      child: child,
                     ),
                   ],
                 ),
@@ -128,6 +112,29 @@ class DesktopShell extends StatelessWidget {
 }
 
 String _shellLastPath = '';
+
+/// Holds a page to a readable width: customer pages centred in 1600 px, admin
+/// pages in 1400 px right beside the sidebar. Sign-in pages use the full width.
+class PageWidth extends StatelessWidget {
+  final String route;
+  final Widget child;
+
+  const PageWidth({super.key, required this.route, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final path = route.split('?').first;
+    if (DesktopShell.authRoutes.contains(path)) return child;
+    final admin = path == '/admin' || path.startsWith('/admin/');
+    return Align(
+      alignment: admin ? Alignment.topLeft : Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: admin ? 1400 : 1600),
+        child: SizedBox.expand(child: child),
+      ),
+    );
+  }
+}
 
 /// Auth screens render full-bleed on the web — splash stays a centered
 /// column, while welcome/sign-in fill the whole display with their own
@@ -196,6 +203,7 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/bank-statement')) return 'Bank statement';
     if (route.startsWith('/admin/bank')) return 'Bank and settlements';
     if (route.startsWith('/admin/expenses')) return 'Expenses';
+    if (route.startsWith('/admin/staff-rights')) return 'Cashier rights';
     if (route.startsWith('/admin/salary') || route.startsWith('/admin/staff')) return 'Staff';
     if (route.startsWith('/admin/sales-register')) return 'Sales register';
     if (route.startsWith('/admin/gst-report')) return 'GST monthly computation';
@@ -206,6 +214,8 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/whatsapp-bills')) return 'WhatsApp bills';
     if (route.startsWith('/admin/whatsapp')) return 'WhatsApp messages';
     if (route.startsWith('/admin/printers')) return 'Printers';
+    if (route.startsWith('/admin/favourites')) return 'Favourite menu';
+    if (route.startsWith('/admin/accounts')) return 'Accounts';
     if (route.startsWith('/admin/shortcuts')) return 'Shortcut keys';
     if (route.startsWith('/admin/updates')) return 'Version and updates';
     if (route.startsWith('/admin/push')) return 'Push notifications';
@@ -215,7 +225,7 @@ class _SiteHeader extends StatelessWidget {
     if (route.startsWith('/admin/reports')) return 'Reports';
     if (route.startsWith('/admin/profile')) return 'My profile';
     if (route.startsWith('/admin/more')) return 'More';
-    return 'Owner console';
+    return menuItemOf(route.split('?').first)?.label ?? 'Owner console';
   }
 
   @override
@@ -247,11 +257,12 @@ class _SiteHeader extends StatelessWidget {
       compact: compact,
       gu: gu,
       role: barRole,
-      onTap: () => go(isAdmin ? '/admin' : '/home'),
+      onTap: () => go(isAdmin ? state.staffHome : '/home'),
     );
 
     // ---- right-hand actions (identical order on every width) ----
     final actions = <Widget>[
+      if (isAdmin && state.isAdminAllowed) FavouriteMenuButton(showLabel: width >= 1080),
       if (wide) _LangToggle(state: state, dark: dark),
       Builder(
         builder: (anchor) => _HeaderBadge(
@@ -1467,111 +1478,6 @@ class _HeaderBadgeState extends State<_HeaderBadge> {
   }
 }
 
-class _SideItem {
-  final String icon;
-  final String label;
-  final String labelGu;
-  final String target;
-
-  const _SideItem(this.icon, this.label, this.labelGu, this.target);
-}
-
-class _SideGroup {
-  final String key;
-  final String label;
-  final String labelGu;
-  final List<_SideItem> items;
-
-  const _SideGroup(this.key, this.label, this.labelGu, this.items);
-}
-
-/// CASHIER: only /admin/orders/** and /pos/** are open to this role.
-const List<_SideGroup> _cashierGroups = [
-  _SideGroup('work', 'Counter', 'કાઉન્ટર', [
-    _SideItem('cart', 'Orders', 'ઓર્ડર', '/admin/orders'),
-    _SideItem('bolt', 'POS till', 'પીઓએસ', '/admin/pos'),
-    _SideItem('flame', 'Flash sales', 'ફ્લેશ સેલ', '/admin/flash-sales'),
-  ]),
-];
-
-/// ADMIN: every page, grouped the way the owner thinks about the shop.
-const List<_SideGroup> _adminGroups = [
-  _SideGroup('overview', 'Overview', 'ઝલક', [
-    _SideItem('home', 'Dashboard', 'ડેશબોર્ડ', '/admin'),
-  ]),
-  _SideGroup('sales', 'Sales', 'વેચાણ', [
-    _SideItem('cart', 'Orders', 'ઓર્ડર', '/admin/orders'),
-    _SideItem('bolt', 'POS till', 'પીઓએસ', '/admin/pos'),
-    _SideItem('flame', 'Hot sale', 'હૉટ સેલ', '/admin/hot-sale'),
-    _SideItem('bolt', 'Flash sales', 'ફ્લેશ સેલ', '/admin/flash-sales'),
-    _SideItem('ticket', 'Coupons', 'કૂપન', '/admin/coupons'),
-    _SideItem('coin', 'Coin rules', 'કોઈન નિયમ', '/admin/coins'),
-  ]),
-  _SideGroup('stock', 'Catalog and stock', 'કેટલોગ અને સ્ટોક', [
-    _SideItem('box', 'Inventory', 'ઇન્વેન્ટરી', '/admin/inventory'),
-    _SideItem('grid', 'Categories', 'કેટેગરી', '/admin/categories'),
-    _SideItem('grid', 'Units', 'એકમ', '/admin/units'),
-    _SideItem('box', 'Stock in and count', 'સ્ટોક ઇન અને ગણતરી',
-        '/admin/stock-ops'),
-    _SideItem('ticket', 'Barcode labels', 'બારકોડ લેબલ', '/admin/labels'),
-    _SideItem('box', 'GST and HSN master', 'GST અને HSN માસ્ટર', '/admin/gst-master'),
-    _SideItem('box', 'Stock lots and expiry', 'સ્ટોક લૉટ અને એક્સપાયરી',
-        '/admin/stock-lots'),
-    _SideItem('clock', 'Expiry report', 'એક્સપાયરી રિપોર્ટ', '/admin/expiry-report'),
-    _SideItem('refresh', 'Stock movement', 'સ્ટોક હિલચાલ',
-        '/admin/stock-report'),
-    _SideItem('box', 'Low stock', 'ઓછો સ્ટોક', '/admin/counter?tab=low'),
-  ]),
-  _SideGroup('money', 'Purchasing and money', 'ખરીદી અને નાણાં', [
-    _SideItem('box', 'Purchases and suppliers', 'ખરીદી અને સપ્લાયર',
-        '/admin/purchases'),
-    _SideItem('card', 'Bank and settlements', 'બેંક અને સેટલમેન્ટ',
-        '/admin/bank'),
-    _SideItem('wallet', 'Bank statement', 'બેંક સ્ટેટમેન્ટ', '/admin/bank-statement'),
-    _SideItem('coin', 'Expenses', 'ખર્ચ', '/admin/expenses'),
-    _SideItem('card', 'Payment methods', 'ચુકવણી પદ્ધતિ', '/admin/payments'),
-    _SideItem('coin', 'Credit (udhar)', 'ઉધાર', '/admin/credit'),
-    _SideItem('coin', 'Refunds', 'રિફંડ', '/admin/system?tab=refunds'),
-  ]),
-  _SideGroup('people', 'People', 'લોકો', [
-    _SideItem('users', 'Customers', 'ગ્રાહકો', '/admin/customers'),
-    _SideItem('users', 'Staff', 'સ્ટાફ', '/admin/staff'),
-    _SideItem('bell', 'Push notifications', 'પુશ નોટિફિકેશન', '/admin/push'),
-  ]),
-  _SideGroup('reports', 'Reports and counter', 'રિપોર્ટ અને કાઉન્ટર', [
-    _SideItem('chart', 'Reports', 'રિપોર્ટ', '/admin/reports'),
-    _SideItem('ticket', 'Sales register', 'વેચાણ રજિસ્ટર', '/admin/sales-register'),
-    _SideItem('wallet', 'Day book (rojmel)', 'રોજમેળ', '/admin/day-book'),
-    _SideItem('chart', 'GST monthly computation', 'GST માસિક ગણતરી', '/admin/gst-report'),
-    _SideItem('wallet', 'Profit and loss, balance sheet', 'નફો-નુકસાન, સરવૈયું', '/admin/financials'),
-    _SideItem('gift', 'Refer and earn', 'રેફર કરો અને કમાઓ', '/admin/referral'),
-    _SideItem('clock', 'Cash drawer shifts', 'કેશ ડ્રોઅર શિફ્ટ',
-        '/admin/counter?tab=shifts'),
-    _SideItem('filter', 'Audit log', 'ઑડિટ લૉગ', '/admin/counter?tab=audit'),
-    _SideItem('card', 'Payment problems', 'ચુકવણી સમસ્યા',
-        '/admin/counter?tab=anomalies'),
-    _SideItem('settings', 'Till sync and PIN', 'ટિલ સિંક અને પિન',
-        '/admin/counter?tab=sync'),
-  ]),
-  _SideGroup('settings', 'Settings', 'સેટિંગ્સ', [
-    _SideItem('store', 'Shop settings', 'દુકાન સેટિંગ્સ',
-        '/admin/shop-settings'),
-    _SideItem('store', 'Shop profile and hours', 'દુકાન પ્રોફાઇલ',
-        '/admin/system?tab=profile'),
-    _SideItem('filter', 'Configuration', 'કન્ફિગરેશન',
-        '/admin/system?tab=config'),
-    _SideItem('whatsapp', 'WhatsApp messages', 'વોટ્સએપ સંદેશા', '/admin/whatsapp'),
-    _SideItem('ticket', 'Printers', 'પ્રિન્ટર', '/admin/printers'),
-    _SideItem('grid', 'Shortcut keys', 'શોર્ટકટ કી', '/admin/shortcuts'),
-    _SideItem('refresh', 'Version and updates', 'વર્ઝન અને અપડેટ', '/admin/updates'),
-    _SideItem('whatsapp', 'WhatsApp bills', 'વોટ્સએપ બિલ',
-        '/admin/whatsapp-bills'),
-    _SideItem('box', 'Caches and logs', 'કેશ અને લૉગ',
-        '/admin/system?tab=caches'),
-    _SideItem('user', 'My profile', 'મારી પ્રોફાઇલ', '/admin/profile'),
-  ]),
-];
-
 /// Fixed left navigation for admin routes (desktop only): grouped, collapsible
 /// sections, one highlighted row for the page that is open.
 class _AdminSidebar extends StatefulWidget {
@@ -1613,15 +1519,14 @@ class _AdminSidebarState extends State<_AdminSidebar> {
   };
 
   /// The nav target the current route belongs to, or null.
-  String? _activeTarget(List<_SideGroup> groups) {
+  String? _activeTarget(List<MenuGroup> groups) {
     var path = widget.route.split('?').first;
     final q = Uri.tryParse(widget.route)?.queryParameters ?? const {};
     if (path.startsWith('/admin/order/')) path = '/admin/orders';
     if (path == '/admin/product' || path.startsWith('/admin/product/')) {
       path = '/admin/inventory';
     }
-    if (path == '/admin/shift') path = '/admin/pos';
-    String? best;
+        String? best;
     var bestLen = -1;
     for (final g in groups) {
       for (final it in g.items) {
@@ -1649,7 +1554,7 @@ class _AdminSidebarState extends State<_AdminSidebar> {
   Widget build(BuildContext context) {
     final state = widget.state;
     final gu = state.lang == 'gu';
-    final groups = state.adminPagesAllowed ? _adminGroups : _cashierGroups;
+    final groups = openGroups(adminMenu, state.mayOpen);
     final active = _activeTarget(groups);
     final pending = state.newOrderCount();
     return AnimatedContainer(
@@ -1693,15 +1598,15 @@ class _AdminSidebarState extends State<_AdminSidebar> {
     );
   }
 
-  List<Widget> _group(_SideGroup g0, String? active, bool gu, int pending) {
+  List<Widget> _group(MenuGroup g0, String? active, bool gu, int pending) {
     // Configuration shows only after 7 taps on the version and the master password
     final g = MasterLock.instance.isOpen
         ? g0
-        : _SideGroup(g0.key, g0.label, g0.labelGu,
+        : MenuGroup(g0.key, g0.label, g0.labelGu,
             [for (final i in g0.items) if (i.target != hiddenSettingsRoute) i]);
     if (g.items.isEmpty) return const [];
     final holdsActive = g.items.any((i) => i.target == active);
-    final single = g.items.length == 1 || g.key == 'work';
+    final single = g.items.length == 1 ;
     final open = single || (_open[g.key] ?? (holdsActive || g.key == 'sales'));
     return [
       if (!single)
@@ -1866,7 +1771,7 @@ class _GroupHead extends StatelessWidget {
 }
 
 class _SideLink extends StatefulWidget {
-  final _SideItem item;
+  final MenuItem item;
   final String label;
   final bool selected;
   final int badge;

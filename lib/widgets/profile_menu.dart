@@ -250,9 +250,9 @@ class _ProfileMenuBody extends StatelessWidget {
           )
         else
           _MenuItem(
-            icon: 'cart',
-            label: gt('Orders'),
-            onTap: () => _open(context, '/admin/orders'),
+            icon: 'home',
+            label: gt('My pages'),
+            onTap: () => _open(context, '/admin/more'),
           ),
         if (role == BarRole.admin)
           _MenuItem(

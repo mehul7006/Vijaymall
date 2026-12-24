@@ -9,7 +9,9 @@ import '../screens/admin/admin_bank_screen.dart';
 import '../screens/admin/admin_purchases_screen.dart';
 import '../screens/admin/admin_stock_lots_screen.dart';
 import '../screens/admin/admin_labels_screen.dart';
+import '../screens/admin/admin_accounts_screen.dart';
 import '../screens/admin/admin_expenses_screen.dart';
+import '../screens/admin/admin_favourites_screen.dart';
 import '../screens/admin/admin_whatsapp_bills_screen.dart';
 import '../screens/admin/admin_whatsapp_screen.dart';
 import '../screens/admin/admin_printers_screen.dart';
@@ -33,6 +35,7 @@ import '../screens/admin/admin_product_edit_screen.dart';
 import '../screens/admin/admin_reports_screen.dart';
 import '../screens/admin/admin_shop_settings_screen.dart';
 import '../screens/admin/admin_shortcuts_screen.dart';
+import '../screens/admin/admin_staff_rights_screen.dart';
 import '../screens/admin/admin_salary_screen.dart';
 import '../screens/admin/admin_sales_register_screen.dart';
 import '../screens/admin/admin_customers_screen.dart';
@@ -134,7 +137,7 @@ Widget buildScreen(String route) {
     // ---- admin ----
     case 'admin':
       return _AdminGuard(
-        page: segs.length > 1 ? segs[1] : '',
+        route: route,
         child: _adminScreen(segs, query),
       );
   }
@@ -254,8 +257,11 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return AdminLabelsScreen(query: query);
     case 'gst-master':
       return const AdminGstMasterScreen();
+    case 'accounts':
+      return AdminAccountsScreen(query: query);
     case 'expenses':
-      return AdminExpensesScreen(payStaffId: query['payStaff']);
+      return AdminExpensesScreen(
+          payStaffId: query['payStaff'], addNow: query['add'] == '1');
     case 'staff':
     case 'salary':
       if (segs.length > 2 && segs[2] == 'register') {
@@ -269,6 +275,10 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
       return const AdminWhatsAppScreen();
     case 'printers':
       return const AdminPrintersScreen();
+    case 'favourites':
+      return const AdminFavouritesScreen();
+    case 'staff-rights':
+      return const AdminStaffRightsScreen();
     case 'shortcuts':
       return const AdminShortcutsScreen();
     case 'updates':
@@ -288,34 +298,25 @@ Widget _adminScreen(List<String> segs, Map<String, String> query) {
 /// A live build (`ApiConfig.isLive`) opens the panel exactly as far as the
 /// backend's `SecurityConfig` does:
 ///  * **ADMIN** — every `#/admin/*` page;
-///  * **CASHIER** (counter staff) — only the Orders pages
-///    (`#/admin/orders`, `#/admin/order/:no`), because those are the only
-///    `/admin/**` routes the backend lets a counter role call; anything else
-///    would just answer 403.
+///  * **CASHIER** (counter staff) — the pages the admin ticked for them.
 /// A regular customer is bounced to sign-in; the offline prototype keeps
 /// using its local `adminSignedIn` flag.
 class _AdminGuard extends StatelessWidget {
-  const _AdminGuard({required this.child, required this.page});
+  const _AdminGuard({required this.child, required this.route});
 
   final Widget child;
 
-  /// Route segment after `admin` (`''` for the panel root).
-  final String page;
-
-  // Pages a CASHIER may open: the order desk (/admin/orders/**) and the
-  // till (/pos/**), and the printers of their own PC; every other /admin/** is ADMIN-only on the server.
-  static const _ordersPages = {'orders', 'order', 'pos', 'shift', 'flash-sales', 'profile', 'labels', 'printers'};
+  /// The page with its query, such as `/admin/pos`.
+  final String route;
 
   @override
   Widget build(BuildContext context) {
     final state = StateScope.of(context);
-    final staffOnOrders =
-        state.isAdminAllowed && _ordersPages.contains(page);
-    if (state.adminPagesAllowed || staffOnOrders) return child;
+    if (state.mayOpen(route)) return child;
     // A persisted session is still being resolved (`GET /me` is in flight).
     // Claiming "admins only" before we know who the visitor is would bounce a
     // valid admin out of `#/admin/*` on every refresh — wait for the answer.
-    if (!state.sessionSettled) {
+    if (!state.sessionSettled || (state.isBackendStaff && state.staffRights == null)) {
       return const Center(
         child: CircularProgressIndicator(color: AppColors.red),
       );
@@ -326,12 +327,11 @@ class _AdminGuard extends StatelessWidget {
     if (state.isAdminAllowed) {
       return MissingScreen(
         title: gt('Staff access'),
-        heading: 'Orders are yours',
-        copy: gt('Counter staff can work the Orders screens. Ask the store '
-            'admin for access to this page.'),
-        backRoute: '/admin/orders',
-        buttonLabel: 'Go to orders',
-        buttonRoute: '/admin/orders',
+        heading: 'You do not have the right for this page',
+        copy: gt('The admin can give it to you under Cashier rights.'),
+        backRoute: state.staffHome,
+        buttonLabel: 'Go to my page',
+        buttonRoute: state.staffHome,
       );
     }
     return MissingScreen(

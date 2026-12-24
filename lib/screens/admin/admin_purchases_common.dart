@@ -309,6 +309,8 @@ String modeLabel(String m) {
       return 'IMPS';
     case 'CREDIT_NOTE':
       return gt('Credit note');
+    case 'ADVANCE':
+      return gt('Advance');
   }
   return m;
 }

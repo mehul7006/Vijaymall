@@ -99,9 +99,10 @@ class _AdminSystemScreenState extends State<AdminSystemScreen> {
                     children: [
                       for (final e in _tabs.entries)
                         // Configuration: only after 7 taps on the version + master password
-                        if (e.key != 'config' ||
-                            MasterLock.instance.isOpen ||
-                            _tab == 'config')
+                        if ((e.key != 'config' ||
+                                MasterLock.instance.isOpen ||
+                                _tab == 'config') &&
+                            (e.key == 'refunds' || StateScope.of(context).adminPagesAllowed))
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(

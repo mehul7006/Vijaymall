@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../../data/shortcut_hub.dart';
 import '../../data/shortcuts.dart';
 import '../../nav/nav.dart';
 import '../../provider/state_scope.dart';
@@ -40,65 +41,85 @@ class KeyCap extends StatelessWidget {
       );
 }
 
-/// Every key that is set, for the cashier.
+/// Every key that is set and that this person may use. A tap on a line does the
+/// same as its key.
 Future<void> showShortcutList(BuildContext context) {
-  final admin = StateScope.read(context).adminPagesAllowed;
+  final state = StateScope.read(context);
+  final onTill = Nav.instance.route.split('?').first == '/admin/pos';
   final keys = ShopKeys.instance.all;
-  Widget head(String t) => Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 6),
-        child: Text(gt(t),
-            style: const TextStyle(
-                fontFamily: AppTheme.uiFont,
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                color: AppColors.ink)),
-      );
-  Widget rows(List<KeyAction> list) => LayoutBuilder(builder: (context, c) {
-        final w = c.maxWidth >= 760 ? (c.maxWidth - 24) / 2 : c.maxWidth;
-        return Wrap(spacing: 24, children: [
-          for (final a in list)
-            if (keys[a.id]!.isNotEmpty)
-              SizedBox(
-                width: w,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(children: [
-                    Expanded(
-                        child: Text(gt(a.label),
-                            style: const TextStyle(
-                                fontFamily: AppTheme.uiFont, fontSize: 14, color: AppColors.ink))),
-                    const SizedBox(width: 8),
-                    KeyCap(keys[a.id]!),
-                  ]),
-                ),
-              ),
-        ]);
-      });
+  bool allowed(KeyAction a) => a.route == null || state.mayOpen(a.route!);
   return showAppSheet<void>(
     context: context,
     title: gt('Shortcut keys'),
-    sub: gt(admin
-        ? 'The same keys work on every counter of the shop.'
-        : 'The same keys work on every counter of the shop. An admin can change them.'),
-    builder: (ctx) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        head('On the POS page'),
-        rows(posKeys),
-        head('Open a page'),
-        rows([
-          for (final a in pageKeys)
-            if (admin || const ['page.pos', 'page.orders', 'page.shift'].contains(a.id)) a,
-        ]),
-        if (admin) ...[
-          const SizedBox(height: 16),
-          AppButton(gt('Change the keys'), variant: BtnVariant.secondary, onTap: () {
-            Navigator.of(ctx).pop();
-            go('/admin/shortcuts');
+    sub: gt('Press the key, or tap a line here to do it now.'),
+    maxWidth: 1000,
+    builder: (ctx) {
+      void run(String combo) {
+        Navigator.of(ctx).pop();
+        // after the list is gone, exactly as if the key was pressed
+        Future.delayed(const Duration(milliseconds: 350), () => ShortcutHub.instance.press(combo));
+      }
+
+      Widget line(KeyAction a, double w) => SizedBox(
+            width: w,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => run(keys[a.id]!),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
+                child: Row(children: [
+                  Expanded(
+                      child: Text(gt(a.label),
+                          style: const TextStyle(
+                              fontFamily: AppTheme.uiFont, fontSize: 14, color: AppColors.ink))),
+                  const SizedBox(width: 8),
+                  KeyCap(keys[a.id]!),
+                ]),
+              ),
+            ),
+          );
+
+      List<Widget> part(String title, List<KeyAction> list) {
+        final shown = [for (final a in list) if (keys[a.id]!.isNotEmpty && allowed(a)) a];
+        if (shown.isEmpty) return const [];
+        return [
+          Padding(
+            padding: const EdgeInsets.only(top: 14, bottom: 6),
+            child: Text(gt(title),
+                style: const TextStyle(
+                    fontFamily: AppTheme.uiFont,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink)),
+          ),
+          LayoutBuilder(builder: (context, c) {
+            final n = c.maxWidth >= 880 ? 3 : c.maxWidth >= 560 ? 2 : 1;
+            final w = (c.maxWidth - 20 * (n - 1)) / n - .01;
+            return Wrap(spacing: 20, children: [for (final a in shown) line(a, w)]);
           }),
-        ],
-      ],
-    ),
+        ];
+      }
+
+      return Material(
+        color: Colors.transparent,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (onTill) ...part('On the POS page', posKeys),
+            ...part('On every page', [...appKeys, if (!onTill) posKeys.firstWhere((a) => a.id == 'pos.keys')]),
+            ...part('Do something quickly', quickKeys),
+            ...part('Open a page', pageKeys),
+            if (state.adminPagesAllowed) ...[
+              const SizedBox(height: 16),
+              AppButton(gt('Change the keys'), variant: BtnVariant.secondary, onTap: () {
+                Navigator.of(ctx).pop();
+                go('/admin/shortcuts');
+              }),
+            ],
+          ],
+        ),
+      );
+    },
   );
 }

@@ -407,7 +407,7 @@ class _ProductRow extends StatelessWidget {
               ),
               const SizedBox(width: 4),
             ],
-            IconBtn(
+            if (state.can('PRODUCT_DELETE')) IconBtn(
               'trash',
               size: 34,
               iconSize: 15,
@@ -549,7 +549,7 @@ class _InventoryList extends StatelessWidget {
                       onTap: () => _editGroup(context, state, p)),
                   const SizedBox(width: 4),
                 ],
-                IconBtn('trash',
+                if (state.can('PRODUCT_DELETE')) IconBtn('trash',
                     size: 34,
                     iconSize: 15,
                     onTap: () => _confirmDeleteProduct(context, state, p)),
