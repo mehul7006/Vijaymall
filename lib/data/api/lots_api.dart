@@ -1,6 +1,7 @@
 import 'api_client.dart';
 import 'api_service.dart';
 import 'lots_dto.dart';
+import 'purchase_dto.dart';
 
 /// Stock lots, expiry, valuation and margin (`74-stock-lots-and-pricing.md`,
 /// P5). ADMIN only. None of these calls uses an `Idempotency-Key`.
@@ -58,6 +59,12 @@ class LotsApi {
     await _client.post('/admin/stock/lots/$lotId/remove',
         body: {'qty': qty, 'reason': reason, 'comment': comment.trim()}, headers: {'Idempotency-Key': key});
   }
+
+  /// Sends [qty] units of a removal to the supplier: a debit note is made and
+  /// their cost is no loss any more. The same [key] on a retry repeats nothing.
+  Future<PurchaseReturnDto> sendRemovalToSupplier(String removalId, {required int qty, required String key}) async =>
+      PurchaseReturnDto.fromJson(_m(await _client.post('/admin/stock/removals/$removalId/supplier-return',
+          body: {'qty': qty}, headers: {'Idempotency-Key': key})));
 
   /// Corrects the batch number and expiry date (`yyyy-mm-dd`, null = none).
   Future<void> setBatch(String lotId, {required String batchNo, String? expiryDate}) async {

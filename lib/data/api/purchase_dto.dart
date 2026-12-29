@@ -309,6 +309,9 @@ class PurchaseReturnDto {
   /// Paid back by the supplier at once.
   final int refundedPaise;
 
+  /// Taken off other unpaid bills of the same supplier.
+  final int adjustedPaise;
+
   /// Kept as credit for the next payment; null for old debit notes.
   final int? creditKeptPaise;
 
@@ -331,6 +334,7 @@ class PurchaseReturnDto {
         settleMode = _s(j['settleMode']).isEmpty ? 'CREDIT_NOTE' : _s(j['settleMode']),
         dueReducedPaise = (j['dueReducedPaise'] as num?)?.toInt(),
         refundedPaise = _i(j['refundedPaise']),
+        adjustedPaise = _i(j['adjustedPaise']),
         creditKeptPaise = (j['creditKeptPaise'] as num?)?.toInt();
 }
 

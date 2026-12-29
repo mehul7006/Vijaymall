@@ -523,6 +523,7 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                         if (r.dueReducedPaise! > 0) pf('{0} off the amount due', [pRs(r.dueReducedPaise!)]),
                         if (r.refundedPaise > 0)
                           pf('{0} received in {1}', [pRs(r.refundedPaise), r.settleMode == 'CASH' ? gt('cash') : r.settleMode]),
+                        if (r.adjustedPaise > 0) pf('{0} taken off other unpaid bills', [pRs(r.adjustedPaise)]),
                         if ((r.creditKeptPaise ?? 0) > 0) pf('{0} kept as credit note', [pRs(r.creditKeptPaise!)]),
                       ].join(' · '),
                       style: pSub.copyWith(color: AppColors.navy, fontWeight: FontWeight.w700)),
@@ -838,6 +839,7 @@ String returnSettlementText(PurchaseReturnDto r) {
   if (r.refundedPaise > 0) {
     parts.add(pf('{0} received in {1}', [pRs(r.refundedPaise), r.settleMode == 'CASH' ? gt('cash') : r.settleMode]));
   }
+  if (r.adjustedPaise > 0) parts.add(pf('{0} taken off other unpaid bills', [pRs(r.adjustedPaise)]));
   if ((r.creditKeptPaise ?? 0) > 0) parts.add(pf('{0} kept as credit note', [pRs(r.creditKeptPaise!)]));
   return parts.join(' · ');
 }
@@ -976,12 +978,12 @@ class _ReturnFormState extends State<_ReturnForm> {
         switch (_settle) {
           'CASH' => pf('{0} cash received from the supplier now (goes into the cash drawer)', [pRs(rest)]),
           'ONLINE' => pf('{0} received from the supplier now by {1}', [pRs(rest), _onlineMode]),
-          _ => pf('{0} kept as a credit note: use it on the next payment to this supplier', [pRs(rest)]),
+          _ => pf('{0} is taken off other unpaid bills of this supplier; what is left is kept for the next bill', [pRs(rest)]),
         },
     ];
     if (est == 0) {
       return PNote(_settle == 'CREDIT_NOTE'
-          ? gt('The return is kept as a credit note and can be used on the next payment to this supplier.')
+          ? gt('The return is taken off what you owe this supplier. What is left is kept for the next bill.')
           : gt('The supplier pays the return back now; anything still owed on this bill is reduced first.'));
     }
     if (rest == 0 && _settle != 'CREDIT_NOTE') {
@@ -995,6 +997,8 @@ class _ReturnFormState extends State<_ReturnForm> {
     final store = PurchaseStore.instance;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const PHint('Enter how many units go back to the supplier. Stock is reduced and a debit note is created.'),
+      const SizedBox(height: 6),
+      const PHint('Already removed as damaged or expired? Send it back from the Destroyed stock report instead.'),
       const SizedBox(height: 10),
       for (final l in widget.p.items.where((l) => l.returnable > 0))
         Padding(

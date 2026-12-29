@@ -98,7 +98,6 @@ Product _groupToProduct(List<AdminProductDto> packs, String groupId) {
   final variants = <Variant>[];
   var stock = 0;
   var anyActive = false;
-  var anyInStock = false;
   var earns = false;
   var redeemable = false;
   var anyHot = false;
@@ -111,7 +110,6 @@ Product _groupToProduct(List<AdminProductDto> packs, String groupId) {
     final q = pack.qtyOnHand;
     stock += q;
     if (pack.active) anyActive = true;
-    if (pack.inStock || q > 0) anyInStock = true;
     if (pack.earnsCoins) earns = true;
     if (pack.coinRedeemable) redeemable = true;
     if (pack.hotSale) anyHot = true;
@@ -148,7 +146,9 @@ Product _groupToProduct(List<AdminProductDto> packs, String groupId) {
     tone: _toneFor(name),
     stock: stock,
     lowStock: low,
-    available: anyActive && anyInStock,
+    // on sale or not, whatever the stock: saving an item that is out of
+    // stock must not switch it off on the server
+    available: anyActive,
     earnsCoins: earns,
     allowCoins: redeemable,
     hotSale: anyHot,

@@ -255,7 +255,7 @@ class _NewItemFormState extends State<_NewItemForm> {
       if (unitErr != null) PNote(unitErr, error: true),
       if (_unit != null &&
           _units.firstWhere((u) => u.code == _unit).soldBy == 'WEIGHT')
-        const PHint('Sold by weight: stock is counted in grams, so the bill quantity is in grams.'),
+        const PHint('Sold by weight: MRP and selling price are for 1 kg (or 1 litre). On the bill you type the quantity in kg or grams.'),
       const SizedBox(height: 10),
       FieldRow(children: [
         AppField(

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../data/api/api_client.dart' show newIdempotencyKey;
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
+import '../../data/api/lots_api.dart';
 import '../../data/ist.dart';
 import '../../nav/nav.dart';
 import '../../provider/state_scope.dart';
@@ -10,11 +12,15 @@ import '../../theme/app_colors.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
+import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/report_download.dart';
+import '../../widgets/sheet.dart';
+import '../../widgets/toast.dart';
 import 'admin_labels_common.dart' show labelText;
 import 'admin_purchases_common.dart' show pDate, pRs, pickYmd, ymd;
-import 'admin_stock_lots_common.dart' show lotUnitFor;
+import 'admin_purchases_detail.dart' show returnSettlementText;
+import 'admin_stock_lots_common.dart' show LotUnit, lotUnitFor;
 import 'admin_stock_remove.dart';
 
 /// `#/admin/destroyed-stock` — stock removed without a sale (damaged, expired,
@@ -175,6 +181,74 @@ class _AdminDestroyedStockScreenState extends State<AdminDestroyedStockScreen> {
     );
   }
 
+  /// Asks how many of a removal go back to the supplier and makes the debit note.
+  Future<void> _sendToSupplier(Map x, int left, LotUnit unit) async {
+    final qty = TextEditingController(text: '$left');
+    String? err, key;
+    var busy = false;
+    await showAppSheet<void>(
+      context: context,
+      title: gt('Send to supplier'),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+        Future<void> save() async {
+          final n = int.tryParse(qty.text.trim());
+          if (n == null || n < 1 || n > left) {
+            set(() => err = '${gt('Enter a number from 1 to')} $left');
+            return;
+          }
+          set(() {
+            busy = true;
+            err = null;
+          });
+          try {
+            key ??= newIdempotencyKey();
+            final note = await LotsApi.instance.sendRemovalToSupplier('${x['id']}', qty: n, key: key!);
+            showToast(returnSettlementText(note));
+            if (ctx.mounted) Navigator.of(ctx).pop();
+            if (mounted) _load();
+          } on ApiException catch (e) {
+            // the server answered: the next try is a new request
+            if (e.statusCode >= 400 && e.statusCode < 500) key = null;
+            if (!ctx.mounted) return;
+            set(() {
+              busy = false;
+              err = switch (e.code) {
+                'NO_PURCHASE_BILL' => gt('This batch was not entered with a purchase bill, so there is no supplier to return it to.'),
+                'RETURN_EXCEEDS_RECEIVED' => gt('The purchase bill has fewer units left to return.'),
+                _ => ApiException.fieldError(e.fields, ['qty']) ?? e.messageWithRef,
+              };
+            });
+          } catch (_) {
+            if (!ctx.mounted) return;
+            set(() {
+              busy = false;
+              err = gt('The server could not be reached. Try again.');
+            });
+          }
+        }
+
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${x['name']}', style: labelText(14, FontWeight.w800)),
+          const SizedBox(height: 6),
+          Text(
+              gt('A debit note is made for the supplier. The amount is taken off what you owe; if everything is paid, it is kept for the next bill. The loss goes down. Shop stock does not change.'),
+              style: labelText(12.5, FontWeight.w600, AppColors.ink3)),
+          const SizedBox(height: 12),
+          AppField(
+              label: unit.weight ? 'How many grams go back' : 'How many go back',
+              controller: qty,
+              numeric: true,
+              maxLength: 9,
+              error: err,
+              onChanged: (_) => key = null),
+          const SizedBox(height: 14),
+          AppButton('Make debit note', block: true, loading: busy, onTap: busy ? null : save),
+        ]);
+      }),
+    );
+    qty.dispose();
+  }
+
   Widget _stat(String label, String value) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(value, style: labelText(17, FontWeight.w900)),
         Text(label, style: labelText(11.5, FontWeight.w700, AppColors.ink3)),
@@ -187,6 +261,9 @@ class _AdminDestroyedStockScreenState extends State<AdminDestroyedStockScreen> {
     final time = '${pDate(ymd(at))}, $h:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'AM' : 'PM'}';
     final unit = lotUnitFor(StateScope.of(context), '${x['productId']}');
     final qty = (x['qty'] as num).toInt();
+    int n(String k) => (x[k] as num?)?.toInt() ?? 0;
+    final sent = n('returnedQty');
+    String count(int q) => unit.weight ? unit.qty(q) : '$q';
     final grey = labelText(12, FontWeight.w600, AppColors.ink3);
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Expanded(
@@ -199,12 +276,20 @@ class _AdminDestroyedStockScreenState extends State<AdminDestroyedStockScreen> {
           Text('${removalReasonLabel('${x['reason']}')}${note.isEmpty ? '' : ' · $note'}',
               style: labelText(12.5, FontWeight.w700, const Color(0xFFC2410C))),
           Text('$time · ${gt('By')} ${by.isEmpty ? gt('Automatic') : by}', style: grey),
+          if (sent > 0)
+            Text('${gt('Sent to supplier')}: ${count(sent)} · ${x['supplierNote']}',
+                style: labelText(12.5, FontWeight.w800, AppColors.green)),
+          if (sent < qty && x['hasBill'] == true && StateScope.of(context).can('PURCHASES')) ...[
+            const SizedBox(height: 6),
+            AppButton('Send to supplier',
+                size: BtnSize.sm, variant: BtnVariant.secondary, onTap: () => _sendToSupplier(x, qty - sent, unit)),
+          ],
         ]),
       ),
       const SizedBox(width: 10),
       Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        Text('−${unit.weight ? unit.qty(qty) : qty}', style: labelText(15, FontWeight.w900, AppColors.red)),
-        Text(x['costKnown'] == false ? gt('Cost unknown') : pRs((x['costPaise'] as num).toInt()), style: labelText(12.5, FontWeight.w700)),
+        Text('−${count(qty)}', style: labelText(15, FontWeight.w900, AppColors.red)),
+        Text(x['costKnown'] == false ? gt('Cost unknown') : pRs(n('costPaise') - n('returnedCostPaise')), style: labelText(12.5, FontWeight.w700)),
       ]),
     ]);
   }

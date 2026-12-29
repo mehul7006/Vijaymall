@@ -924,10 +924,13 @@ class _DefectiveTabState extends State<_DefectiveTab> {
     if (note == null || !mounted) return;
     setState(() => _busy = id);
     try {
-      await Api.instance.admin.resolveDefective(id, action, note: note);
-      showToast(gt(action == 'WRITE_OFF'
-          ? 'Written off'
-          : 'Marked as returned to supplier'));
+      final done = await Api.instance.admin.resolveDefective(id, action, note: note);
+      final debitNote = '${done['supplierNote'] ?? ''}';
+      showToast(action == 'WRITE_OFF'
+          ? gt('Written off')
+          : debitNote.isEmpty
+              ? gt('Marked as returned. No purchase bill was found, so no debit note was made.')
+              : '${gt('Returned to supplier')} · ${gt('Debit note')} $debitNote');
       _nonce++;
     } on ApiException catch (e) {
       showToast(_err(e), 'error');
@@ -1043,7 +1046,8 @@ class _DefectiveTabState extends State<_DefectiveTab> {
                                 ' - ${gt(_statusLabel('${r['status'] ?? ''}'))}'
                                 '${(r['note'] ?? '').toString().isEmpty ? '' : '\n${gt('Reason')}: ${r['note']}'}'
                                 '${(r['reviewNote'] ?? '').toString().isEmpty ? '' : '\n${gt('Review note')}: ${r['reviewNote']}'}'
-                                '${(r['resolveNote'] ?? '').toString().isEmpty ? '' : '\n${gt('Decision note')}: ${r['resolveNote']}'}',
+                                '${(r['resolveNote'] ?? '').toString().isEmpty ? '' : '\n${gt('Decision note')}: ${r['resolveNote']}'}'
+                                '${(r['supplierNote'] ?? '').toString().isEmpty ? '' : '\n${gt('Debit note')}: ${r['supplierNote']}'}',
                                 style: _t(12, FontWeight.w600, AppColors.ink3)),
                             if (r['status'] == 'HELD') ...[
                               const SizedBox(height: 10),

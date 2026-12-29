@@ -132,6 +132,18 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
         : state.productById(widget.productId)!.deepCopy();
   }
 
+  /// The on-sale switch of the whole product. When every saved pack was off,
+  /// switching on brings them all back; a single pack that is off stays off.
+  static void _setOnSale(Product draft, bool on) {
+    draft.available = on;
+    final saved = draft.variants.where((v) => v.backendId != null).toList();
+    if (on && saved.every((v) => !v.active)) {
+      for (final v in saved) {
+        v.active = true;
+      }
+    }
+  }
+
   /// Money field: keeps up to 2 decimals (paise precision).
   static num _toMoney(String s, num fallback) {
     final d = double.tryParse(s.trim());
@@ -312,7 +324,7 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
                             _switchRow(
                               'Available for sale',
                               draft.available,
-                              (v) => setState(() => draft.available = v),
+                              (v) => setState(() => _setOnSale(draft, v)),
                             ),
                           ],
                         ),

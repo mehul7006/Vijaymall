@@ -1282,7 +1282,7 @@ class AppState extends ChangeNotifier {
       sum += v.stock;
     }
     p.stock = sum;
-    if (p.stock == 0 && p.available) p.available = false;
+    // `available` is the admin's on-sale switch: no stock never flips it.
     return p.stock;
   }
 
@@ -3327,16 +3327,8 @@ class AppState extends ChangeNotifier {
             ? draft.defaultVariant
             : 0;
         draft.id = existingId;
-        final prevStock = products[idx].stock;
-        final prevAvailable = products[idx].available;
         products[idx] = draft;
         syncProductStock(draft);
-        // Only a product that was out of stock comes back on sale by itself
-        // when it is restocked; an admin who switched "Available for sale"
-        // off (or left it off) must not have it silently re-enabled.
-        if (prevStock <= 0 && draft.stock > 0 && draft.available == prevAvailable) {
-          draft.available = true;
-        }
         _changed();
         if (backendMode && persistToServer) unawaited(_apiSaveProduct(draft));
         return null;
@@ -3358,7 +3350,6 @@ class AppState extends ChangeNotifier {
     draft.defaultVariant =
         draft.defaultVariant < draft.variants.length ? draft.defaultVariant : 0;
     syncProductStock(draft);
-    draft.available = draft.stock > 0;
     if (!products.any((x) => identical(x, draft))) products.add(draft);
     for (var i = 0; i < draft.variants.length; i++) {
       final q = draft.variants[i].stock;
@@ -3404,7 +3395,6 @@ class AppState extends ChangeNotifier {
   String? restock(String productId, List<int> addPerPack, {Variant? newPack}) {
     final p = productById(productId);
     if (p == null) return null;
-    final wasOut = p.stock <= 0;
     var added = 0;
     for (var i = 0; i < addPerPack.length && i < p.variants.length; i++) {
       final qty = addPerPack[i];
@@ -3443,7 +3433,6 @@ class AppState extends ChangeNotifier {
     }
     if (added == 0) return 'Enter the quantity received';
     syncProductStock(p);
-    if (wasOut && p.stock > 0) p.available = true;
     _changed();
     if (backendMode) unawaited(_apiRestock(productId, addPerPack));
     return label != null
