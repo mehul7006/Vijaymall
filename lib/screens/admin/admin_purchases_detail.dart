@@ -424,6 +424,8 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                       if (l.expiryDate != null) '${gt('Expiry')} ${pDate(l.expiryDate)}',
                     ].join(' · '),
                     style: pSub),
+              if (StateScope.of(context).can('STOCK'))
+                AppLink(l.batchNo.isEmpty ? 'Add batch no.' : 'Change batch or expiry', onTap: () => go('/admin/stock-lots?variant=${l.productId}')),
               if (l.mrpPaise != null || l.sellingPricePaise != null)
                 Text(
                     [

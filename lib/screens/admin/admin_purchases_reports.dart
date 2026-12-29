@@ -240,6 +240,15 @@ class _PurchaseReturnsViewState extends State<PurchaseReturnsView> {
           }),
         ],
       ]),
+      const SizedBox(height: 10),
+      ReportDownloadButtons(
+          path: '/admin/purchase-returns/export',
+          query: {
+            if (_supId != null) 'supplierId': _supId!,
+            if (_from != null) 'from': _from!,
+            if (_to != null) 'to': _to!,
+          },
+          fileName: 'PURCHASE_RETURNS'),
       const SizedBox(height: 12),
     ]);
     if (_loading) return Column(children: [filters, const SkeletonRows(rows: 4)]);

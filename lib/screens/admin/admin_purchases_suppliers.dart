@@ -17,6 +17,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import '../../data/api/party_api.dart';
@@ -140,6 +141,11 @@ class _SupplierListViewState extends State<SupplierListView> {
         const SizedBox(width: 10),
         Expanded(child: Text(gt('Show switched-off suppliers'), style: pBody)),
       ]),
+      const SizedBox(height: 10),
+      ReportDownloadButtons(
+          path: '/admin/suppliers/export',
+          query: {if (_q.text.trim().isNotEmpty) 'q': _q.text.trim(), if (!_inactive) 'active': 'true'},
+          fileName: 'SUPPLIERS'),
       const SizedBox(height: 10),
       if (_loading)
         const SkeletonRows(rows: 4)
@@ -824,6 +830,11 @@ class _SupplierAccountScreenState extends State<SupplierAccountScreen> {
             }),
           ],
         ]),
+        const SizedBox(height: 10),
+        ReportDownloadButtons(
+            path: '/admin/suppliers/${widget.id}/statement/export',
+            query: {if (_from != null) 'from': _from!, if (_to != null) 'to': _to!},
+            fileName: 'SUPPLIER_STATEMENT'),
         const SizedBox(height: 10),
         PKv('Opening balance', pRs(st.openingBalancePaise)),
         PKv('Closing balance', pRs(st.closingBalancePaise), bold: true),

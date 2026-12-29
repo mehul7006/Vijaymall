@@ -146,4 +146,8 @@ const Map<String, String> guAccounts = {
   'The advance already paid covers this bill: nothing to pay now.': 'આપેલો એડવાન્સ આ બિલ પૂરું કરે છે: હવે કંઈ આપવાનું નથી.',
   'Rent, electricity and other money paid out': 'ભાડું, વીજળી અને બીજો ખર્ચ',
   'Add rent, electricity or any other money paid out. Pick where it was paid from: cash, a bank, UPI, a card machine or online payments.': 'ભાડું, વીજળી અથવા બીજો કોઈ ખર્ચ ઉમેરો. ક્યાંથી ચૂકવ્યો તે પસંદ કરો: રોકડ, બેંક, UPI, કાર્ડ મશીન અથવા ઓનલાઇન પેમેન્ટ.',
+  'All entries': 'બધી એન્ટ્રી',
+  'Payments only': 'ફક્ત ચુકવણી',
+  'Paid with the bill': 'બિલ સાથે ચૂકવ્યા',
+  'Paid back for a return': 'રિટર્ન માટે પાછા આપ્યા',
 };

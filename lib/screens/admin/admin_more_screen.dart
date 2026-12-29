@@ -140,8 +140,12 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('gift', 'Refer and earn', '/admin/referral'),
                             _navRow(
                                 'filter', 'Stock report', '/admin/stock-report'),
-                            _navRow('box', 'Stock in & count',
+                            _navRow('box', 'Stock in, count, damaged and expired',
                                 '/admin/stock-ops'),
+                            _navRow('trash', 'Remove damaged or expired stock',
+                                '/admin/stock-ops?tab=remove'),
+                            _navRow('filter', 'Destroyed stock report',
+                                '/admin/destroyed-stock'),
                             _navRow('clock', 'Cash drawer shifts',
                                 '/admin/counter?tab=shifts'),
                             _navRow('chart', 'Counter controls',

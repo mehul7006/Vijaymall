@@ -1308,19 +1308,18 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
                 style: pSub),
           ),
         ],
-        if (_expiryReq)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: FieldRow(children: [
-              _dateField('${gt('Expiry date')} *', l.expiry, (v) => setState(() {
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: FieldRow(children: [
+            AppField(label: 'Batch no.', controller: l.batch, maxLength: 40, error: _e('$p.batchNo')),
+            _dateField(_expiryReq ? '${gt('Expiry date')} *' : 'Expiry date', l.expiry, (v) => setState(() {
                     l.expiry = v;
                     _err.remove('$p.expiryDate');
                     _err.remove('expiryDate');
                   }),
-                  hint: gt('Pick the expiry date'), last: DateTime(DateTime.now().year + 10), error: _e('$p.expiryDate')),
-              const SizedBox.shrink(),
-            ]),
-          ),
+                  hint: _expiryReq ? gt('Pick the expiry date') : '', last: DateTime(DateTime.now().year + 10), error: _e('$p.expiryDate'), clearable: !_expiryReq),
+          ]),
+        ),
         if (weighed)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -1389,8 +1388,8 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
         const SizedBox(height: 6),
         AppLink(
             _priceReq
-                ? (l.more ? 'Hide discount, HSN, batch, dates' : (_expiryReq ? 'Discount, HSN, batch, packed on' : 'Discount, HSN, batch, packed on, expiry'))
-                : (l.more ? 'Hide discount, HSN, MRP, batch, dates' : (_expiryReq ? 'Discount, HSN, MRP, batch, packed on' : 'Discount, HSN, MRP, batch, packed on, expiry')),
+                ? (l.more ? 'Hide discount, packed on' : 'Discount, cess, packed on')
+                : (l.more ? 'Hide discount, MRP, packed on' : 'Discount, cess, MRP, price, packed on'),
             onTap: () => setState(() => l.more = !l.more)),
         if (l.more) _moreFields(l, p),
       ]),
@@ -1505,20 +1504,6 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
         ]),
         if (_e('$p.applyToVariant') != null) PNote(_e('$p.applyToVariant')!, error: true),
       ],
-      const SizedBox(height: 8),
-      FieldRow(children: [
-        AppField(
-            label: 'Batch no.',
-            controller: l.batch,
-            maxLength: 40,
-            error: _e('$p.batchNo')),
-        if (_expiryReq)
-          const SizedBox.shrink()
-        else
-          _dateField('Expiry date', l.expiry,
-              (v) => setState(() => l.expiry = v),
-              hint: '', last: DateTime(DateTime.now().year + 10), clearable: true),
-      ]),
       const SizedBox(height: 8),
       FieldRow(children: [
         _dateField('Packed on (PKD)', l.packedOn,

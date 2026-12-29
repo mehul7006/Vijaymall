@@ -15,6 +15,7 @@ import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import '../../state/gu_strings.dart';
@@ -87,6 +88,8 @@ class AdminCouponsScreen extends StatelessWidget {
                                 '${coupons.fold<int>(0, (a, c) => a + c.uses)}',
                           ),
                         ]),
+                        const SizedBox(height: 12),
+                        const ReportDownloadButtons(path: '/admin/coupons/export', fileName: 'COUPONS'),
                         const SizedBox(height: 12),
                         LayoutBuilder(builder: (context, c) {
                           if (c.maxWidth >= 860) {

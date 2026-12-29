@@ -14,6 +14,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/toast.dart';
 import 'admin_accounts_forms.dart';
 import 'admin_purchases_common.dart';
@@ -276,6 +277,15 @@ class _PartyListState extends State<_PartyList> {
             _load();
           }),
       const SizedBox(height: 10),
+      ReportDownloadButtons(
+          path: '/admin/parties/export',
+          query: {
+            if (_type.isNotEmpty) 'type': _type,
+            if (widget.standing != null) 'standing': widget.standing!,
+            if (_q.text.trim().isNotEmpty) 'q': _q.text.trim(),
+          },
+          fileName: 'ACCOUNTS'),
+      const SizedBox(height: 10),
       if (_error != null)
         ErrorRetry(message: _error!, onRetry: _load)
       else if (_rows.isEmpty && _loading)
@@ -354,6 +364,11 @@ class _PendingListState extends State<_PendingList> {
             _type = v;
             _load();
           }),
+      const SizedBox(height: 10),
+      ReportDownloadButtons(
+          path: '/admin/parties/pending-bills/export',
+          query: {if (_type.isNotEmpty) 'type': _type},
+          fileName: 'PENDING_BILLS'),
       const SizedBox(height: 10),
       if (_error != null)
         ErrorRetry(message: _error!, onRetry: _load)
@@ -464,6 +479,9 @@ class _DailyReportState extends State<_DailyReport> {
       ]),
       const PHint('Money received from and paid to customers and suppliers. Bills paid at the till are in the day book.'),
       const SizedBox(height: 10),
+      ReportDownloadButtons(
+          path: '/admin/parties/daily/export', query: {'from': _from, 'to': _to}, fileName: 'RECEIVED_AND_PAID_$_from'),
+      const SizedBox(height: 10),
       if (_error != null)
         ErrorRetry(message: _error!, onRetry: _load)
       else if (d == null)
@@ -519,6 +537,7 @@ class _PartyScreenState extends State<_PartyScreen> {
   String? _error;
   late String _from = ymd(istNow().subtract(const Duration(days: 365)));
   String _to = todayYmd();
+  bool _paymentsOnly = false;
 
   @override
   void initState() {
@@ -588,6 +607,71 @@ class _PartyScreenState extends State<_PartyScreen> {
           Text(label, style: pSub.copyWith(fontSize: 10)),
         ]),
       );
+
+  /// What was received and paid on one line: of a bill only the part paid on
+  /// the spot, of a return only what was paid back (as in the download).
+  static (int, int) _money(PartyLedgerRow r) => switch (r.kind) {
+        'BILL' => (r.creditPaise, 0),
+        'RETURN' => (0, r.debitPaise),
+        'RECEIVED' ||
+        'PAID_OUT' ||
+        'REVERSAL' ||
+        'BILL_PAYMENT' ||
+        'SUPPLIER_REFUND' ||
+        'PAYMENT' ||
+        'REPAYMENT' =>
+          (r.creditPaise, r.debitPaise),
+        _ => (0, 0),
+      };
+
+  Widget _payments(PartyLedger l) {
+    var got = 0, gave = 0;
+    final kids = <Widget>[];
+    for (final r in l.rows) {
+      final (a, b) = _money(r);
+      if (a == 0 && b == 0) continue;
+      got += a;
+      gave += b;
+      final open = const ['RECEIVED', 'PAID_OUT', 'REVERSAL', 'BILL_PAYMENT'].contains(r.kind);
+      kids.add(InkWell(
+        onTap: open ? () => _open(r) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                    switch (r.kind) {
+                      'BILL' => gt('Paid with the bill'),
+                      'RETURN' => gt('Paid back for a return'),
+                      _ => kind(r.kind),
+                    },
+                    style: pHead.copyWith(color: open ? AppColors.navy : AppColors.ink)),
+                Text(
+                    [
+                      pDate(r.date),
+                      if (r.refNo.isNotEmpty) r.refNo,
+                      if (r.mode.isNotEmpty) r.mode.split(' + ').map(payLabel).join(' + '),
+                      if (r.note.isNotEmpty) r.note,
+                    ].join(' · '),
+                    style: pSub),
+              ]),
+            ),
+            _amount(gt('Received'), a, AppColors.green),
+            _amount(gt('Paid'), b, AppColors.red),
+          ]),
+        ),
+      ));
+    }
+    if (kids.isEmpty) kids.add(Text(gt('Nothing was received or paid in this period.'), style: pSub));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ...kids,
+      const Divider(height: 16, color: AppColors.line),
+      PKv('Total received', pRs(got), bold: true, color: AppColors.green),
+      PKv('Total paid', pRs(gave), bold: true, color: AppColors.red),
+      if (l.cut) PNote(gt('Too many entries to show: choose a shorter period.'), error: true),
+    ]);
+  }
 
   Widget _ledger(PartyLedger l) {
     final kids = <Widget>[
@@ -737,7 +821,19 @@ class _PartyScreenState extends State<_PartyScreen> {
                             }),
                       ]),
                       const SizedBox(height: 10),
-                      _ledger(l),
+                      Wrap(spacing: 8, runSpacing: 8, children: [
+                        AppChip(gt('All entries'),
+                            small: true, selected: !_paymentsOnly, onTap: () => setState(() => _paymentsOnly = false)),
+                        AppChip(gt('Payments only'),
+                            small: true, selected: _paymentsOnly, onTap: () => setState(() => _paymentsOnly = true)),
+                      ]),
+                      const SizedBox(height: 10),
+                      ReportDownloadButtons(
+                          path: '/admin/parties/${widget.type}/${widget.id}/ledger/export',
+                          query: {'from': _from, 'to': _to, if (_paymentsOnly) 'paymentsOnly': 'true'},
+                          fileName: _paymentsOnly ? 'PAYMENTS' : 'STATEMENT'),
+                      const SizedBox(height: 10),
+                      _paymentsOnly ? _payments(l) : _ledger(l),
                     ]),
                   ),
                 ]),

@@ -11,6 +11,7 @@ import '../../widgets/admin_kit.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/flash_widgets.dart' show flashWhen;
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import 'admin_flash_common.dart';
 
 String _pct(double v) =>
@@ -256,6 +257,8 @@ class _AdminFlashReportScreenState extends State<AdminFlashReportScreen> {
         const SizedBox(height: 12),
         _kpis(kpis),
         const SizedBox(height: 12),
+        ReportDownloadButtons(path: '/admin/flash-sales/${widget.saleId}/report/export', fileName: 'FLASH_SALE'),
+        const SizedBox(height: 12),
         CardPanel(title: gt('Sold per product'), child: _itemRows(r.byItem)),
         const SizedBox(height: 12),
         CardPanel(
@@ -306,6 +309,11 @@ class _AdminFlashReportScreenState extends State<AdminFlashReportScreen> {
           ),
         ]),
         if (_rangeError != null) FlashNote(_rangeError!, error: true),
+        const SizedBox(height: 10),
+        ReportDownloadButtons(
+            path: '/admin/flash-sales/report/export',
+            query: {'from': _dateKey(_from), 'to': _dateKey(_to)},
+            fileName: 'FLASH_SALES'),
         const SizedBox(height: 12),
         _kpis([
           ('bolt', 'Sales', '${r.sales}', AppColors.red, AppColors.redTint),

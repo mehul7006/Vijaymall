@@ -14,6 +14,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import 'admin_purchases_common.dart';
 import 'admin_purchases_detail.dart';
 import 'admin_purchases_form.dart';
@@ -305,6 +306,16 @@ class _PurchaseListState extends State<_PurchaseList> {
           }),
         ],
       ]),
+      const SizedBox(height: 12),
+      ReportDownloadButtons(
+          path: '/admin/purchases/export',
+          query: {
+            if (_status == 'OVERDUE') 'overdue': 'true' else if (_status.isNotEmpty) 'paymentStatus': _status,
+            if (_q.text.trim().isNotEmpty) 'supplier': _q.text.trim(),
+            if (_from != null) 'from': _from!,
+            if (_to != null) 'to': _to!,
+          },
+          fileName: 'PURCHASES'),
       const SizedBox(height: 12),
       if (_loading)
         const SkeletonRows(rows: 4)

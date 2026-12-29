@@ -469,6 +469,8 @@ const Map<String, String> _gu = {
   'Added by adjustment': 'સમાયોજનથી ઉમેર્યું',
   'Recovered via': 'વસૂલાત માધ્યમ',
   'Top debtors': 'મુખ્ય દેણદારો',
+  'See more': 'વધુ જુઓ',
+  'latest entry first': 'છેલ્લી એન્ટ્રી પહેલાં',
   'Last payment': 'છેલ્લી ચુકવણી',
   'Enter a valid limit': 'માન્ય મર્યાદા લખો',
   'Limit updated': 'મર્યાદા અપડેટ થઈ',

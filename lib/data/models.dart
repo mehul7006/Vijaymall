@@ -671,6 +671,9 @@ class StockMove {
   DateTime at;
   String note;
 
+  /// The server's reason (`POS_SALE`, `STOCK_REMOVED`...), '' for local data.
+  String reason;
+
   StockMove({
     required this.id,
     required this.productId,
@@ -680,6 +683,7 @@ class StockMove {
     required this.qty,
     required this.at,
     required this.note,
+    this.reason = '',
   });
 }
 

@@ -875,6 +875,8 @@ class _AdminSalaryStaffScreenState extends State<AdminSalaryStaffScreen> {
                         const SizedBox(height: 12),
                         _calendar(),
                         const SizedBox(height: 12),
+                        ReportDownloadButtons(path: '/admin/payroll/staff/${d.staff.id}/export', fileName: 'SALARY'),
+                        const SizedBox(height: 12),
                         _months(d),
                         const SizedBox(height: 12),
                         _history(d),

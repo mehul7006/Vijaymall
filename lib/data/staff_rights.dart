@@ -26,8 +26,8 @@ const staffRightGroups = <(String, List<(String, String, String)>)>[
   ('Stock and barcodes', [
     ('INVENTORY', 'Inventory', 'Add and change products and prices'),
     ('PRODUCT_DELETE', 'Delete products', ''),
-    ('STOCK', 'Stock in, count and lots', ''),
-    ('STOCK_REPORT', 'Stock value, margin and expiry reports', ''),
+    ('STOCK', 'Stock in, count and lots', 'Also remove damaged or expired stock and correct batch numbers'),
+    ('STOCK_REPORT', 'Stock value, margin and expiry reports', 'Also the destroyed stock report'),
     ('LABELS', 'Barcode labels', 'Print labels'),
     ('LABEL_DESIGN', 'Change label designs', ''),
     ('CATEGORIES', 'Categories and units', ''),

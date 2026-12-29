@@ -1806,7 +1806,7 @@ class _SideLinkState extends State<_SideLink> {
         onTap: () => go(widget.item.target),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          height: 40,
+          constraints: const BoxConstraints(minHeight: 40),
           margin: const EdgeInsets.only(bottom: 2),
           padding: const EdgeInsets.only(left: 6, right: 8),
           decoration: BoxDecoration(
@@ -1854,7 +1854,7 @@ class _SideLinkState extends State<_SideLink> {
               Expanded(
                 child: Text(
                   widget.label,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontFamily: AppTheme.uiFont,

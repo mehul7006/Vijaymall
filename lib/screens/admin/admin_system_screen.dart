@@ -20,6 +20,7 @@ import '../../widgets/confirm.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/toast.dart';
 import '../../widgets/version_widgets.dart' show VersionTap;
 import 'admin_bank_defaults.dart' show BankSettingKeys, AccountSettingField;
@@ -216,6 +217,9 @@ class _RefundsTabState extends State<_RefundsTab> {
               ),
           ],
         ),
+        const SizedBox(height: 10),
+        ReportDownloadButtons(
+            path: '/admin/refunds/export', query: {if (_status.isNotEmpty) 'status': _status}, fileName: 'REFUNDS'),
         const SizedBox(height: 10),
         CardPanel(
           title: 'Refunds sent back to customers',

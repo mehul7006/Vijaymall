@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../provider/state_scope.dart';
 import '../../data/validators.dart';
 import '../../data/ist.dart';
 import 'package:flutter/material.dart';
@@ -83,6 +84,12 @@ class _CreditBodyState extends State<_CreditBody> {
   String? _error;
   int _gen = 0;
 
+  /// Each list shows its first [_few] rows until "See more" is pressed.
+  static const _few = 5;
+  bool _allRows = false;
+  bool _allDays = false;
+  bool _allDebtors = false;
+
   PeriodSel _sel = const PeriodSel('month');
   Map<String, dynamic>? _report;
   String? _reportError;
@@ -106,7 +113,7 @@ class _CreditBodyState extends State<_CreditBody> {
 
   /// The search runs on the server (`q`: part of the name or mobile).
   void _onSearch() {
-    setState(() {});
+    setState(() => _allRows = false);
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), _reload);
   }
@@ -114,12 +121,14 @@ class _CreditBodyState extends State<_CreditBody> {
   void _resetFilters() {
     _q.clear();
     _view = 'credit';
+    _allRows = false;
     _reload();
   }
 
   Future<PageDebtorDto> _fetch(int page) => Api.instance.admin.getCreditAccounts(
         outstandingOnly: _view == 'dues',
         eligibleOnly: _view == 'credit',
+        latestFirst: true,
         q: _q.text,
         page: page,
         size: 50,
@@ -231,6 +240,7 @@ class _CreditBodyState extends State<_CreditBody> {
 
   @override
   Widget build(BuildContext context) {
+    StateScope.of(context); // redraws when the language is switched
     final r = _report;
 
     return Scaffold(
@@ -257,8 +267,6 @@ class _CreditBodyState extends State<_CreditBody> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _summary(r),
-                      const SizedBox(height: 12),
                       CardPanel(
                         title: gt('Accounts'),
                         child: Column(
@@ -295,6 +303,7 @@ class _CreditBodyState extends State<_CreditBody> {
                                       onTap: () {
                                         if (_view == v) return;
                                         _view = v;
+                                        _allRows = false;
                                         _reload();
                                       }),
                                 ),
@@ -335,13 +344,16 @@ class _CreditBodyState extends State<_CreditBody> {
                             ] else ...[
                               Text(
                                   '${_total}${_totalExact ? '' : '+'} ${gt('customers')}'
-                                  '${_totalExact || _total < 10000 ? '' : ' (10,000+)'}',
+                                  '${_totalExact || _total < 10000 ? '' : ' (10,000+)'}'
+                                  ' - ${gt('latest entry first')}',
                                   style: _sub),
                               const SizedBox(height: 4),
-                              for (var i = 0; i < _rows.length; i++)
-                                _row(_rows[i]),
+                              for (final d in _allRows ? _rows : _rows.take(_few))
+                                _row(d),
+                              _seeMore(_rows.length, _allRows,
+                                  () => setState(() => _allRows = !_allRows)),
                             ],
-                            if (_hasMore && !_loading) ...[
+                            if (_hasMore && !_loading && _allRows) ...[
                               const SizedBox(height: 10),
                               AppButton(gt('Load more'),
                                   variant: BtnVariant.secondary,
@@ -352,6 +364,8 @@ class _CreditBodyState extends State<_CreditBody> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      _summary(r),
                       const SizedBox(height: 12),
                     ],
                   ),
@@ -364,6 +378,15 @@ class _CreditBodyState extends State<_CreditBody> {
       ),
     );
   }
+
+  /// "See more" under a list of [count] rows, or "Show fewer" when [open].
+  Widget _seeMore(int count, bool open, VoidCallback onTap) => count <= _few
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: AppButton(gt(open ? 'Show fewer' : 'See more'),
+              variant: BtnVariant.secondary, block: true, onTap: onTap),
+        );
 
   Widget _summary(Map<String, dynamic>? r) {
     return Column(
@@ -418,6 +441,10 @@ class _CreditBodyState extends State<_CreditBody> {
     final days = (r?['byDay'] as List? ?? [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
+        .where((d) =>
+            _n(d['creditGivenPaise']) != 0 || _n(d['recoveredPaise']) != 0)
+        .toList()
+        .reversed
         .toList();
     final debtors = (r?['topDebtors'] as List? ?? [])
         .whereType<Map>()
@@ -433,7 +460,10 @@ class _CreditBodyState extends State<_CreditBody> {
             maxDays: 366,
             error: _reportError,
             onChanged: (v) {
-              setState(() => _sel = v);
+              setState(() {
+                _sel = v;
+                _allDays = false;
+              });
               _loadReport();
             },
           ),
@@ -481,19 +511,19 @@ class _CreditBodyState extends State<_CreditBody> {
               const SizedBox(height: 10),
               Text(gt('Per day: given / recovered'), style: _h),
               const SizedBox(height: 4),
-              for (final d in days.reversed.take(31))
+              for (final d in _allDays ? days : days.take(_few))
                 _kv('${d['date']}',
                     '${_rs(_n(d['creditGivenPaise']))} / ${_rs(_n(d['recoveredPaise']))}'),
-              if (days.length > 31)
-                Text(gt('The latest 31 days are listed.'), style: _sub),
+              _seeMore(days.length, _allDays,
+                  () => setState(() => _allDays = !_allDays)),
             ],
             const SizedBox(height: 10),
             Text(gt('Top debtors'), style: _h),
             const SizedBox(height: 4),
             if (debtors.isEmpty)
               Hint(gt('Nobody owes anything right now.'))
-            else
-              for (final d in debtors)
+            else ...[
+              for (final d in _allDebtors ? debtors : debtors.take(_few))
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: d.customerId == null ? null : () => _open(d),
@@ -503,6 +533,9 @@ class _CreditBodyState extends State<_CreditBody> {
                           : (d.mobile ?? '-'),
                       _rs(d.balancePaise)),
                 ),
+              _seeMore(debtors.length, _allDebtors,
+                  () => setState(() => _allDebtors = !_allDebtors)),
+            ],
           ],
         ],
       ),
@@ -919,6 +952,9 @@ class _DetailBodyState extends State<_DetailBody> {
                           onTap: _busy ? null : _adjust),
                       const SizedBox(height: 16),
                       Text(gt('Ledger'), style: _h),
+                      const SizedBox(height: 6),
+                      ReportDownloadButtons(
+                          path: '/admin/credit/accounts/${widget.customerId}/ledger/export', fileName: 'UDHAR_LEDGER'),
                       const SizedBox(height: 6),
                       if (_ledger.isEmpty)
                         Hint(gt('No entries yet.'))

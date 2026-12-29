@@ -10,7 +10,7 @@ const _pageRights = {
   'accounts': 'ACCOUNTS', 'credit': 'CREDIT', 'customers': 'CUSTOMERS',
   'purchases': 'PURCHASES', 'expenses': 'EXPENSES', 'staff': 'SALARY', 'salary': 'SALARY',
   'inventory': 'INVENTORY', 'product': 'INVENTORY', 'stock-ops': 'STOCK', 'stock-lots': 'STOCK',
-  'expiry-report': 'STOCK_REPORT', 'stock-report': 'STOCK_REPORT',
+  'expiry-report': 'STOCK_REPORT', 'destroyed-stock': 'STOCK_REPORT', 'stock-report': 'STOCK_REPORT',
   'labels': 'LABELS', 'categories': 'CATEGORIES', 'units': 'CATEGORIES', 'gst-master': 'GST_MASTER',
   'bank': 'BANK', 'bank-statement': 'BANK',
   'reports': 'REPORTS', 'sales-register': 'REPORTS', 'day-book': 'REPORTS', 'gst-report': 'REPORTS', 'financials': 'REPORTS',
