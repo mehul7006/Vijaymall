@@ -402,8 +402,13 @@ class RegisterRowDto {
   final int qty, freeQty, unitCostPaise, discountPaise, taxablePaise,
       gstPercent, cgstPaise, sgstPaise, igstPaise, cessPaise, lineTotalPaise;
   final double landedUnitCostPaise;
+
+  /// Unit of loose goods (quantity in grams, cost per gram), else null.
+  final String? weighedUnit;
+  PackInfo get pack => PackInfo(weighedUnit ?? '', '', weighed: weighedUnit != null);
   RegisterRowDto.fromJson(Map<String, dynamic> j)
-      : purchaseId = _s(j['purchaseId']),
+      : weighedUnit = j['weighedUnit']?.toString(),
+        purchaseId = _s(j['purchaseId']),
         invoiceNo = _s(j['invoiceNo']),
         invoiceDate = _s(j['invoiceDate']),
         supplierName = _s(j['supplierName']),

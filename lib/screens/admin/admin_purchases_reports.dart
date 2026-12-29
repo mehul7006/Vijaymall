@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/api/purchase_dto.dart';
 import '../../data/purchase_store.dart';
+import '../../data/stock_text.dart';
 import '../../data/validators.dart';
 import '../../nav/nav.dart';
 import '../../state/gu_strings.dart';
@@ -56,6 +57,7 @@ class _PriceHistoryState extends State<_PriceHistory> {
     try {
       final r = await PurchaseStore.instance.api
           .priceHistory(widget.productId, limit: 20, rounding: _rounding);
+      await PurchaseStore.instance.ensurePacks([widget.productId]);
       if (mounted) setState(() => _rows = r);
     } catch (e) {
       if (mounted) setState(() => _error = purchaseError(e));
@@ -104,7 +106,7 @@ class _PriceHistoryState extends State<_PriceHistory> {
                         ' · ${store.qty(widget.productId, r.qty + r.freeQty)}',
                         style: pSub),
                     Text(
-                        '${gt('Invoice price')} ${pRs(r.unitCostPaise)}'
+                        '${gt('Invoice price')} ${pUnitCost(r.unitCostPaise, store.packOf(widget.productId))}'
                         '${r.mrpPaise == null ? '' : ' · MRP ${pRs(r.mrpPaise!)}'}'
                         '${r.sellingPricePaise == null ? '' : ' · ${gt('Price')} ${pRs(r.sellingPricePaise!)}'}',
                         style: pSub),
@@ -112,10 +114,11 @@ class _PriceHistoryState extends State<_PriceHistory> {
                 ),
                 Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                   Text(
-                      pRsD(
-                          _rounding == 'EXACT'
+                      pUnitCost(
+                          _rounding == 'EXACT' || (store.packOf(widget.productId)?.weighed ?? false)
                               ? r.landedUnitCostPaise
                               : r.landedUnitCostRoundedPaise,
+                          store.packOf(widget.productId),
                           decimals: _rounding == 'EXACT' ? 4 : 2),
                       style: pHead),
                   Text(gt('landed / unit'), style: pSub),
@@ -461,12 +464,12 @@ class _PurchaseReportsViewState extends State<PurchaseReportsView> {
                 for (final r in rows)
                   [
                     r.invoiceDate, r.invoiceNo, r.supplierName, r.gstMode,
-                    r.productName, '${r.qty}', '${r.freeQty}',
-                    csvRs(r.unitCostPaise), csvRs(r.discountPaise),
+                    r.productName, QtyUnit.of(r.pack).text(r.qty), QtyUnit.of(r.pack).text(r.freeQty),
+                    csvRs(r.unitCostPaise * (r.weighedUnit == null ? 1 : 1000)), csvRs(r.discountPaise),
                     csvRs(r.taxablePaise), '${r.gstPercent}',
                     csvRs(r.cgstPaise), csvRs(r.sgstPaise), csvRs(r.igstPaise),
                     csvRs(r.cessPaise), csvRs(r.lineTotalPaise),
-                    r.landedUnitCostPaise.toStringAsFixed(4)
+                    (r.landedUnitCostPaise * (r.weighedUnit == null ? 1 : 1000)).toStringAsFixed(4)
                   ]
               ]));
           break;
@@ -728,14 +731,14 @@ class _PurchaseReportsViewState extends State<PurchaseReportsView> {
                   '${r.supplierName} · ${pDate(r.invoiceDate)}${r.invoiceNo.isEmpty ? '' : ' · ${r.invoiceNo}'}',
                   style: pSub),
               Text(
-                  '${r.qty}${r.freeQty > 0 ? ' + ${r.freeQty} ${gt('free')}' : ''} x ${pRs(r.unitCostPaise)}'
+                  '${QtyUnit.of(r.pack).text(r.qty)}${r.freeQty > 0 ? ' + ${QtyUnit.of(r.pack).text(r.freeQty)} ${gt('free')}' : ''} x ${pUnitCost(r.unitCostPaise, r.pack)}'
                   ' · ${gt('Taxable')} ${pRs(r.taxablePaise)} · GST ${r.gstPercent}%'
                   '${r.discountPaise > 0 ? ' · ${gt('discount')} ${pRs(r.discountPaise)}' : ''}',
                   style: pSub),
               Text(
                   '${r.igstPaise > 0 ? 'IGST ${pRs(r.igstPaise)}' : 'CGST ${pRs(r.cgstPaise)} + SGST ${pRs(r.sgstPaise)}'}'
                   '${r.cessPaise > 0 ? ' + ${gt('cess')} ${pRs(r.cessPaise)}' : ''}'
-                  ' · ${gt('landed')} ${pRsD(r.landedUnitCostPaise, decimals: 4)}',
+                  ' · ${gt('landed')} ${pUnitCost(r.landedUnitCostPaise, r.pack, decimals: 4)}',
                   style: pSub),
             ]),
           ),

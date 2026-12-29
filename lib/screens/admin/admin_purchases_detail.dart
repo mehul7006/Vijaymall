@@ -7,6 +7,7 @@ import '../../data/api/api_exception.dart';
 import '../../data/api/purchase_dto.dart';
 import '../../data/purchase_file_view.dart';
 import '../../data/purchase_store.dart';
+import '../../data/stock_text.dart';
 import '../../data/validators.dart';
 import '../../data/web_file_picker.dart';
 import '../../nav/nav.dart';
@@ -129,6 +130,14 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
   }
 
   Future<void> _returnGoods() async {
+    // kg or pieces must be known before a quantity is typed
+    final ids = _p!.items.map((l) => l.productId).toList();
+    await _store.ensurePacks(ids);
+    if (!mounted) return;
+    if (ids.any((id) => _store.packOf(id) == null)) {
+      showToast(gt('The server could not be reached. Try again.'), 'error');
+      return;
+    }
     final r = await showAppSheet<PurchaseReturnDto>(
       context: context,
       title: gt('Return goods'),
@@ -395,14 +404,14 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
               const SizedBox(height: 2),
               Text(
                   '${gt('Stock')} ${_q(l, l.received)}'
-                  '${l.freeQty > 0 ? ' (${l.qty} ${gt('paid')} + ${l.freeQty} ${gt('free')})' : ''}',
+                  '${l.freeQty > 0 ? ' (${_q(l, l.qty, plus: false)} ${gt('paid')} + ${_q(l, l.freeQty, plus: false)} ${gt('free')})' : ''}',
                   style: pHead.copyWith(color: AppColors.green)),
               if (l.returnedQty > 0)
                 Text('${gt('Returned')} ${_q(l, -l.returnedQty)}',
                     style: pSub.copyWith(color: AppColors.red)),
               const SizedBox(height: 4),
               Text(
-                  '${gt('Cost')} ${pRs(l.unitCostPaise)} · GST ${l.gstPercent}%'
+                  '${gt('Cost')} ${pUnitCost(l.unitCostPaise, _store.packOf(l.productId))} · GST ${l.gstPercent}%'
                   '${l.discountPercent != null && l.discountPercent! > 0 ? ' · ${l.discountPercent}% ${gt('off')}' : ''}'
                   '${l.lineDiscountPaise + l.docDiscountSharePaise > 0 ? ' · ${gt('discount')} ${pRs(l.lineDiscountPaise + l.docDiscountSharePaise)}' : ''}',
                   style: pSub),
@@ -411,7 +420,10 @@ class _PurchaseDetailScreenState extends State<PurchaseDetailScreen> {
                   '${l.igstPaise > 0 ? 'IGST ${pRs(l.igstPaise)}' : 'CGST ${pRs(l.cgstPaise)} + SGST ${pRs(l.sgstPaise)}'}'
                   '${l.cessPaise > 0 ? ' + ${gt('cess')} ${pRs(l.cessPaise)}' : ''}',
                   style: pSub),
-              Text(
+              if (_store.packOf(l.productId) case final k? when k.weighed)
+                Text('${gt('Landed cost')} ${pUnitCost(l.landedUnitCostPaise, k)}', style: pSub.copyWith(color: AppColors.ink2))
+              else
+                Text(
                   '${gt('Landed cost per unit')} ${pRsD(l.landedUnitCostRoundedPaise, decimals: rounded)}'
                   '${_rounding == 'EXACT' ? '' : ' (${gt('exact')} ${pRsD(l.landedUnitCostPaise, decimals: 4)})'}',
                   style: pSub.copyWith(color: AppColors.ink2)),
@@ -857,6 +869,9 @@ class _ReturnFormState extends State<_ReturnForm> {
     for (final l in widget.p.items.where((l) => l.returnable > 0))
       l.id: TextEditingController()
   };
+  /// kg for loose goods, as on the purchase bill.
+  QtyUnit _unit(PurchaseLineDto l) => QtyUnit.of(PurchaseStore.instance.packOf(l.productId)!);
+
   String _key = newIdempotencyKey();
   Map<String, String> _err = {};
   bool _busy = false;
@@ -875,7 +890,7 @@ class _ReturnFormState extends State<_ReturnForm> {
   int get _estimate {
     var sum = 0;
     for (final l in widget.p.items) {
-      final q = int.tryParse(_qty[l.id]?.text.trim() ?? '') ?? 0;
+      final q = _unit(l).parse(_qty[l.id]?.text ?? '') ?? 0;
       final units = l.qty + l.freeQty;
       if (q > 0 && units > 0) sum += (l.lineTotalPaise * q / units).round();
     }
@@ -900,11 +915,11 @@ class _ReturnFormState extends State<_ReturnForm> {
     for (final l in widget.p.items) {
       final c = _qty[l.id];
       if (c == null || c.text.trim().isEmpty) continue;
-      final q = int.tryParse(c.text.trim());
+      final q = _unit(l).parse(c.text);
       if (q == null || q < 0) {
-        local['qty:${l.id}'] = gt('Enter a whole number');
+        local['qty:${l.id}'] = gt(_unit(l).weighed ? 'Enter the weight, for example 2.5' : 'Enter a whole number');
       } else if (q > l.returnable) {
-        local['qty:${l.id}'] = pf('At most {0}', [l.returnable]);
+        local['qty:${l.id}'] = pf('At most {0}', [_unit(l).text(l.returnable)]);
       } else if (q > 0) {
         items.add({'purchaseItemId': l.id, 'qty': q});
       }
@@ -1012,13 +1027,13 @@ class _ReturnFormState extends State<_ReturnForm> {
             ),
             const SizedBox(width: 10),
             SizedBox(
-              width: 110,
+              width: 130,
               child: AppField(
-                  label: 'Return qty',
+                  label: _unit(l).label(gt('Return qty')),
                   controller: _qty[l.id],
                   numeric: true,
-                  maxLength: 7,
-                  onChanged: (_) => setState(() {}),
+                  maxLength: 9,
+                  onChanged: (_) => setState(() => _err.remove('qty:${l.id}')),
                   error: _err['qty:${l.id}']),
             ),
           ]),

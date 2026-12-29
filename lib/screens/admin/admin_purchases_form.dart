@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../data/stock_text.dart';
 import '../../data/api/api_client.dart' show newIdempotencyKey;
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart';
@@ -1193,7 +1194,7 @@ class _AdminPurchaseFormScreenState extends State<AdminPurchaseFormScreen> {
             for (final p in _prodHits.take(20))
               AppChip(
                 '${p.nameEn ?? 'Item'}${(p.packSize ?? '').isEmpty ? '' : ' · ${normalizePack(p.packSize!)}'}'
-                ' · ${p.qtyOnHand} ${gt('in stock')}',
+                ' · ${p.stockLabel} ${gt('in stock')}',
                 small: true,
                 selected: false,
                 onTap: () => _addLine(p),

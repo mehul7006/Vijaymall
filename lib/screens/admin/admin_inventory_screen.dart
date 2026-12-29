@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../data/stock_text.dart';
 import '../../data/gst_cache.dart';
 import '../../data/models.dart';
 import '../../nav/nav.dart';
@@ -397,7 +398,7 @@ class _ProductRow extends StatelessWidget {
               Pill.out('Out of stock')
             else
               Text(
-                '${p.stock} in stock',
+                '${p.stockLabel} ${gt('in stock')}',
                 style: TextStyle(
                   fontFamily: AppTheme.uiFont,
                   fontSize: 13,
@@ -516,7 +517,7 @@ class _InventoryList extends StatelessWidget {
           ),
           Expanded(
             flex: 3,
-            child: Text(out ? '0' : '${p.stock}',
+            child: Text(out ? '0' : p.stockLabel,
                 style: cell.copyWith(
                     fontWeight: FontWeight.w800,
                     color: out || low ? AppColors.red : AppColors.green)),

@@ -110,6 +110,9 @@ class AdminProductDto {
   double rating;
   int reviewCount;
 
+  /// UNIT (counted) or WEIGHT (loose goods, stock in grams or ml).
+  String? soldBy;
+
   AdminProductDto({
     this.id,
     this.categoryId,
@@ -134,6 +137,7 @@ class AdminProductDto {
     this.productGroupId,
     this.rating = 0,
     this.reviewCount = 0,
+    this.soldBy,
   });
 
   AdminProductDto.fromJson(Map<String, dynamic> j)
@@ -159,7 +163,8 @@ class AdminProductDto {
         hotEnd = j['hotEnd']?.toString(),
         productGroupId = j['productGroupId']?.toString(),
         rating = (j['rating'] as num?)?.toDouble() ?? 0,
-        reviewCount = (j['reviewCount'] as num?)?.toInt() ?? 0;
+        reviewCount = (j['reviewCount'] as num?)?.toInt() ?? 0,
+        soldBy = j['soldBy']?.toString();
 }
 
 class PageAdminProductDto {

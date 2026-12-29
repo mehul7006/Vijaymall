@@ -46,10 +46,10 @@ const Map<String, String> guV120 = {
   'The counter asks for the weight in': 'કાઉન્ટર પર વજન શેમાં પૂછવું',
   'Kilogram (1.25 kg)': 'કિલો (1.25 kg)',
   'Gram (1250 g)': 'ગ્રામ (1250 g)',
-  'Price and MRP are always for 1 kg, also when the weight is typed in grams. Stock is counted in grams: 2500 = 2.5 kg.':
-      'ભાવ અને MRP હંમેશા 1 કિલોના, વજન ગ્રામમાં લખો તો પણ. સ્ટોક ગ્રામમાં ગણાય: 2500 = 2.5 કિલો.',
-  'This looks like a loose item, but the counter does not ask for its weight. Switch it on, then check the price (per kg) and the stock (in grams).':
-      'આ છૂટક વસ્તુ લાગે છે, પણ કાઉન્ટર વજન પૂછતું નથી. ચાલુ કરો, પછી ભાવ (કિલો દીઠ) અને સ્ટોક (ગ્રામમાં) તપાસો.',
+  'Price and MRP are always for 1 kg, also when the weight is typed in grams. Stock is typed in the same unit as on the purchase bill.':
+      'ભાવ અને MRP હંમેશા 1 કિલોના, વજન ગ્રામમાં લખો તો પણ. સ્ટોક ખરીદી બિલ જેવા જ એકમમાં લખો.',
+  'This looks like a loose item, but the counter does not ask for its weight. Switch it on, then check the price (per kg) and the stock (in kg).':
+      'આ છૂટક વસ્તુ લાગે છે, પણ કાઉન્ટર વજન પૂછતું નથી. ચાલુ કરો, પછી ભાવ (કિલો દીઠ) અને સ્ટોક (કિલોમાં) તપાસો.',
   'Add the unit kg first, under Units': 'પહેલા Units માં kg એકમ ઉમેરો',
   'Add the unit g (gram) first, under Units': 'પહેલા Units માં g (ગ્રામ) એકમ ઉમેરો',
   'The product is saved, but not its POS details': 'વસ્તુ સેવ થઈ, પણ તેની POS વિગતો નહીં',
@@ -183,8 +183,9 @@ const Map<String, String> guV120 = {
   'This batch was not entered with a purchase bill, so there is no supplier to return it to.': 'આ બેચ ખરીદી બિલથી દાખલ થઈ નથી, તેથી પરત મોકલવા સપ્લાયર નથી.',
   'The purchase bill has fewer units left to return.': 'ખરીદી બિલમાં પરત કરવા માટે આટલા નંગ બાકી નથી.',
   'A debit note is made for the supplier. The amount is taken off what you owe; if everything is paid, it is kept for the next bill. The loss goes down. Shop stock does not change.': 'સપ્લાયર માટે ડેબિટ નોટ બનશે. રકમ તમારા બાકીમાંથી કપાશે; બધું ચૂકવેલું હોય તો આગલા બિલ માટે જમા રહેશે. નુકસાન ઘટશે. દુકાનનો સ્ટોક બદલાશે નહીં.',
-  'How many grams go back': 'કેટલા ગ્રામ પરત જશે',
   'How many go back': 'કેટલા નંગ પરત જશે',
   'Make debit note': 'ડેબિટ નોટ બનાવો',
   'Sold by weight: MRP and selling price are for 1 kg (or 1 litre). On the bill you type the quantity in kg or grams.': 'વજનથી વેચાય છે: MRP અને વેચાણ ભાવ 1 કિલો (કે 1 લિટર) માટે છે. બિલમાં જથ્થો કિલો કે ગ્રામમાં લખો.',
+  'Landed cost': 'લેન્ડેડ કિંમત',
+  'Enter the weight, for example 2.5': 'વજન લખો, જેમ કે 2.5',
 };

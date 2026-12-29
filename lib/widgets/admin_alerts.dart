@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/stock_text.dart';
 import '../nav/nav.dart';
 import '../provider/state_scope.dart';
 import '../state/app_state.dart';
@@ -108,7 +109,7 @@ Widget adminAlertsBody(BuildContext ctx, AppState state) {
                           tintBg:
                               p.stock <= 0 ? AppColors.redTint : AppColors.goldTint,
                           title: p.name,
-                          sub: '${p.stock} left · low stock threshold ${p.lowStock}',
+                          sub: '${p.stockLabel} left · low stock threshold ${p.lowStockLabel}',
                           pill: p.stock <= 0
                               ? Pill(
                                   label: gt('Out'),

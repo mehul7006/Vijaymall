@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../../data/stock_text.dart';
+import '../../widgets/qty_field.dart';
 import '../../data/api/api_client.dart' show newIdempotencyKey;
 import '../../data/api/api_config.dart';
 import '../../data/api/api_exception.dart';
@@ -666,7 +668,7 @@ class _ReturnBodyState extends State<_ReturnBody> {
       if (q > left) {
         _msg = left <= 0
             ? gt('This item has already been fully returned.')
-            : '${gt('Only')} ${i.soldBy == 'WEIGHT' ? '$left g' : left} '
+            : '${gt('Only')} ${stockText(left, weighed: i.soldBy == 'WEIGHT')} '
                 '${gt('can still be returned for')} ${i.name ?? gt('this item')}.';
         q = left;
       } else {
@@ -1103,8 +1105,7 @@ class _ReturnBodyState extends State<_ReturnBody> {
     final cur = _qty[i.id ?? ''] ?? 0;
     final on = cur > 0 && left > 0;
     final weighed = i.soldBy == 'WEIGHT';
-    final step = weighed ? 100 : 1;
-    String qtyText(int n) => weighed ? '$n g' : '$n';
+    String qtyText(int n) => stockText(n, weighed: weighed);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 4),
       decoration: BoxDecoration(
@@ -1150,21 +1151,36 @@ class _ReturnBodyState extends State<_ReturnBody> {
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             child: Column(children: [
               Row(children: [
-                Text(gt('Quantity to return'), style: _sub),
-                const Spacer(),
-                IconBtn('minus',
-                    size: 32,
-                    iconSize: 14,
-                    onTap: () => _setLine(i, cur - step)),
-                SizedBox(
-                  width: weighed ? 64 : 34,
-                  child: Text(qtyText(cur),
-                      textAlign: TextAlign.center, style: _h),
-                ),
-                IconBtn('plus',
-                    size: 32,
-                    iconSize: 14,
-                    onTap: cur >= left ? null : () => _setLine(i, cur + step)),
+                if (weighed)
+                  Expanded(
+                    child: QtyField(
+                        key: ValueKey('return.${i.id}'),
+                        label: 'Quantity to return',
+                        unit: const QtyUnit(weighed: true, unit: 'kg'),
+                        qty: cur,
+                        // 0 or half-typed: the line stays ticked with what it had
+                        onChanged: (n) => (n ?? 0) > 0 ? _setLine(i, n!) : null),
+                  )
+                else ...[
+                  Text(gt('Quantity to return'), style: _sub),
+                  const Spacer(),
+                ],
+                const SizedBox(width: 8),
+                if (!weighed) ...[
+                  IconBtn('minus',
+                      size: 32,
+                      iconSize: 14,
+                      onTap: () => _setLine(i, cur - 1)),
+                  SizedBox(
+                    width: 34,
+                    child: Text(qtyText(cur),
+                        textAlign: TextAlign.center, style: _h),
+                  ),
+                  IconBtn('plus',
+                      size: 32,
+                      iconSize: 14,
+                      onTap: cur >= left ? null : () => _setLine(i, cur + 1)),
+                ],
                 if (left > 1)
                   GestureDetector(
                     onTap: () => _setLine(i, left),

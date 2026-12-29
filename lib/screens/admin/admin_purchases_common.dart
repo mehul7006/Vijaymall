@@ -12,6 +12,7 @@ import '../../data/bank_store.dart';
 import '../../data/ist.dart';
 import '../../data/purchase_file_view.dart';
 import '../../data/purchase_store.dart';
+import '../../data/stock_text.dart' show typedInLitres;
 import '../../nav/nav.dart';
 import '../../state/app_state.dart' show money;
 import '../../state/gu_purchases.dart' show guPurchasesDynamic;
@@ -35,6 +36,12 @@ String pRs(int paise) => money(paise / 100);
 /// A fractional-paise amount (landed unit cost) as rupees. With more than two
 /// [decimals] the extra digits show only when they are not zero
 /// (`8333.3333` paise -> `83.3333`, `7750.0000` -> `77.50`).
+/// A unit cost in paise as it was typed: per kg (L) for loose goods, whose
+/// cost is stored per gram.
+String pUnitCost(num paise, PackInfo? p, {int decimals = 2}) => p != null && p.weighed
+    ? '${pRsD(paise * 1000.0, decimals: decimals)} / ${typedInLitres(p.unit) ? 'L' : 'kg'}'
+    : pRsD(paise.toDouble(), decimals: decimals);
+
 String pRsD(double paise, {int decimals = 2}) {
   final r = paise / 100;
   if (decimals <= 2) return money(r);

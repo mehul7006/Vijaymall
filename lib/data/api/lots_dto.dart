@@ -124,28 +124,35 @@ class WriteOffResult {
 
 class ValuationTotal {
   final int qty, valuePaise, costUnknownProducts, costUnknownQty;
-  const ValuationTotal(
-      this.qty, this.valuePaise, this.costUnknownProducts, this.costUnknownQty);
+
+  /// [qty] in words: loose goods in kg, apart from the pieces.
+  final String qtyText;
+  const ValuationTotal(this.qty, this.valuePaise, this.costUnknownProducts,
+      this.costUnknownQty, this.qtyText);
 
   factory ValuationTotal.fromJson(Map<String, dynamic> j) => ValuationTotal(
       _i(j['qty']),
       _i(j['valuePaise']),
       _i(j['costUnknownProducts']),
-      _i(j['costUnknownQty']));
+      _i(j['costUnknownQty']),
+      '${j['qtyText'] ?? _i(j['qty'])}');
 }
 
 class ValuationRow {
   final String id, name;
   final int qty, valuePaise, costUnknownQty;
-  const ValuationRow(
-      this.id, this.name, this.qty, this.valuePaise, this.costUnknownQty);
+  final String qtyText, costUnknownText;
+  const ValuationRow(this.id, this.name, this.qty, this.valuePaise,
+      this.costUnknownQty, this.qtyText, this.costUnknownText);
 
   factory ValuationRow.fromJson(Map<String, dynamic> j) => ValuationRow(
       _s(j['id']),
       _s(j['name']),
       _i(j['qty']),
       _i(j['valuePaise']),
-      _i(j['costUnknownQty']));
+      _i(j['costUnknownQty']),
+      '${j['qtyText'] ?? _i(j['qty'])}',
+      '${j['costUnknownText'] ?? _i(j['costUnknownQty'])}');
 }
 
 class Valuation {

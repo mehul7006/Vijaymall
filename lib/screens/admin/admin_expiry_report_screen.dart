@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../data/ist.dart';
+import '../../data/stock_text.dart';
 import '../../nav/nav.dart';
 import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
@@ -242,11 +243,12 @@ class _AdminExpiryReportScreenState extends State<AdminExpiryReportScreen> {
           return m;
         }(),
     ].where((m) => (m['items'] as List).isNotEmpty).toList();
-    var lots = 0, qty = 0, value = 0;
+    var lots = 0, value = 0;
+    final qty = StockSum();
     for (final m in days) {
       for (final l in m['items'] as List) {
         lots++;
-        qty += (l['qty'] as num).toInt();
+        qty.addQty((l['qty'] as num).toInt(), l['weighedUnit'] as String?);
         value += (l['valuePaise'] as num).toInt();
       }
     }
@@ -254,7 +256,7 @@ class _AdminExpiryReportScreenState extends State<AdminExpiryReportScreen> {
       CardPanel(
         child: Row(children: [
           _stat(gt('Batches'), '$lots'),
-          _stat(gt('Units'), '$qty'),
+          _stat(gt('Units'), qty.text()),
           _stat(gt('Value at cost'), _rs(value)),
           _stat(gt('Days'), '${days.length}'),
         ]),
@@ -286,7 +288,10 @@ class _AdminExpiryReportScreenState extends State<AdminExpiryReportScreen> {
   Widget _dayCard(Map<String, dynamic> m) {
     final left = (m['daysLeft'] as num).toInt();
     final items = m['items'] as List;
-    final qty = items.fold<int>(0, (a, l) => a + ((l as Map)['qty'] as num).toInt());
+    final qty = StockSum();
+    for (final l in items) {
+      qty.addQty(((l as Map)['qty'] as num).toInt(), l['weighedUnit'] as String?);
+    }
     final value = items.fold<int>(0, (a, l) => a + ((l as Map)['valuePaise'] as num).toInt());
     final tone = _tone(left);
     return Container(
@@ -306,7 +311,7 @@ class _AdminExpiryReportScreenState extends State<AdminExpiryReportScreen> {
             ]),
           ),
           Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text('$qty ${gt('units')}', style: labelText(13, FontWeight.w800)),
+            Text(qty.grams == 0 ? '${qty.text()} ${gt('units')}' : qty.text(), style: labelText(13, FontWeight.w800)),
             Text(_rs(value), style: labelText(12, FontWeight.w700, AppColors.ink3)),
           ]),
         ]),
@@ -348,7 +353,7 @@ class _AdminExpiryReportScreenState extends State<AdminExpiryReportScreen> {
         ),
         const SizedBox(width: 8),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text('${l['qty']} ${gt('left')}', style: labelText(13.5, FontWeight.w900)),
+          Text('${stockText((l['qty'] as num).toInt(), weighed: l['weighedUnit'] != null, unit: '${l['weighedUnit'] ?? ''}')} ${gt('left')}', style: labelText(13.5, FontWeight.w900)),
           Text(_rs(l['valuePaise'] as num), style: labelText(11.5, FontWeight.w700, AppColors.ink3)),
         ]),
       ]),

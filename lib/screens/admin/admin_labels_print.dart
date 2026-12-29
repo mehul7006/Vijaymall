@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../../data/models.dart' show Variant;
+import '../../data/stock_text.dart';
 import '../../data/api/api_exception.dart';
 import '../../data/api/label_dto.dart';
 import '../../data/api/lots_api.dart';
@@ -20,7 +22,7 @@ import '../../theme/app_colors.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
 import '../../widgets/sheet.dart';
-import 'admin_stock_lots_common.dart' show lCost, lDate, lRs;
+import 'admin_stock_lots_common.dart' show LotUnit, lDate, lRs;
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
@@ -37,7 +39,9 @@ class _Pick {
   final String pack;
   final int stock;
   final int pricePaise;
-  const _Pick(this.id, this.name, this.pack, this.stock, this.pricePaise);
+  final Variant v;
+  const _Pick(this.id, this.name, this.pack, this.stock, this.pricePaise, this.v);
+  LotUnit get lotUnit => LotUnit(weight: v.weighed, unit: v.unit);
   String get full => pack.isEmpty ? name : '$name $pack';
 }
 
@@ -138,7 +142,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         final id = v.backendId;
         if (id == null) continue;
         out.add(_Pick(id, p.name, p.variants.length > 1 ? v.label : v.label,
-            v.stock, (v.price * 100).round()));
+            v.stock, (v.price * 100).round(), v));
       }
     }
     return out;
@@ -193,10 +197,10 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
         children: [
           for (final l in lots)
-            _priceRow(ctx, l,
+            _priceRow(ctx, p, l,
                 added: _items.any((i) => i.key == '${p.id}|${l.id}'), price: priceOf(l)),
           if (lots.every((l) => priceOf(l) != p.pricePaise))
-            _priceRow(ctx, null, added: _items.any((i) => i.key == '${p.id}|'), price: p.pricePaise),
+            _priceRow(ctx, p, null, added: _items.any((i) => i.key == '${p.id}|'), price: p.pricePaise),
         ],
       ),
     );
@@ -208,7 +212,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
 
   /// One price to choose: selling price, what it was bought for, when, and
   /// how many are left. [lot] null is the price now in Inventory.
-  Widget _priceRow(BuildContext ctx, LotRow? lot, {required int price, required bool added}) => InkWell(
+  Widget _priceRow(BuildContext ctx, _Pick p, LotRow? lot, {required int price, required bool added}) => InkWell(
         onTap: added ? null : () => Navigator.of(ctx).pop((lot,)),
         child: Container(
           margin: const EdgeInsets.only(bottom: 8),
@@ -226,7 +230,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
                     lot == null
                         ? gt('The price now in Inventory, with the normal barcode of the item')
                         : [
-                            '${gt('Purchase price')} ${lot.costKnown ? lCost(lot.unitCost) : gt('not known')}',
+                            '${gt('Purchase price')} ${lot.costKnown ? p.lotUnit.cost(lot.unitCost) : gt('not known')}',
                             if (lot.mrpPaise != null) 'MRP ${lRs(lot.mrpPaise!)}',
                             if (lot.batchNo.isNotEmpty) '${gt('Batch')} ${lot.batchNo}',
                             '${gt('Received')} ${lDate(lot.receivedAt)}',
@@ -235,7 +239,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
               ]),
             ),
             const SizedBox(width: 8),
-            Text(added ? gt('Added') : lot == null ? '' : '${lot.qtyRemaining} ${gt('in stock')}',
+            Text(added ? gt('Added') : lot == null ? '' : '${p.v.qtyText(lot.qtyRemaining)} ${gt('in stock')}',
                 style: labelText(12, FontWeight.w700, AppColors.ink3)),
           ]),
         ),
@@ -243,13 +247,14 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
 
   void _addItem(_Pick p, LotRow? lot, int? price) {
     final item = LabelPrintItem(p.id, p.full,
-        stock: lot?.qtyRemaining ?? p.stock,
+        // grams are no number of labels: no "one per unit" for loose goods
+        stock: p.v.weighed ? 0 : lot?.qtyRemaining ?? p.stock,
         lotId: lot?.id,
         priceText: price == null
             ? null
             : [
                 '${gt('Selling price')} ${lRs(price)}',
-                if (lot != null && lot.costKnown) '${gt('Purchase price')} ${lCost(lot.unitCost)}',
+                if (lot != null && lot.costKnown) '${gt('Purchase price')} ${p.lotUnit.cost(lot.unitCost)}',
               ].join(' · '));
     if (_items.any((i) => i.key == item.key)) return;
     setState(() {
@@ -660,7 +665,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: labelText(13.5, FontWeight.w700))),
-                  Text('${p.stock} ${gt('in stock')}',
+                  Text('${p.v.qtyText(p.stock)} ${gt('in stock')}',
                       style: labelText(12, FontWeight.w600, AppColors.ink3)),
                   const SizedBox(width: 8),
                   Text(gt('Add'),

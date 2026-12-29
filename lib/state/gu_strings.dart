@@ -411,7 +411,7 @@ const Map<String, String> _gu = {
   'Could not load deliveries': 'ડિલિવરી લોડ થઈ નથી',
   'Find product': 'પ્રોડક્ટ શોધો',
   'Type a name, press Enter': 'નામ લખો, Enter દબાવો',
-  'Weighed items are counted in grams.': 'તોલવાની વસ્તુઓ ગ્રામમાં ગણાય છે.',
+  'Weighed items are counted in kg.': 'તોલવાની વસ્તુઓ કિલોમાં ગણાય છે.',
   'Qty received': 'મળેલ જથ્થો',
   'Counted qty': 'ગણેલ જથ્થો',
   'Cost / unit (Rs)': 'ખર્ચ / એકમ (Rs)',

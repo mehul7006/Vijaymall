@@ -121,6 +121,7 @@ Product _groupToProduct(List<AdminProductDto> packs, String groupId) {
       stock: q,
       backendId: pack.id,
       active: pack.active,
+      weighed: pack.soldBy == 'WEIGHT',
     ));
   }
 

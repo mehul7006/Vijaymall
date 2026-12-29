@@ -98,7 +98,6 @@ const Map<String, String> guMenu = {
   'This product has no stock left.': 'આ પ્રોડક્ટનો સ્ટોક બાકી નથી.',
   'How many and why': 'કેટલા અને કેમ',
   'Quantity to remove': 'કાઢવાની સંખ્યા',
-  'Quantity to remove (grams)': 'કાઢવાનું વજન (ગ્રામ)',
   'Enter how many to remove': 'કેટલા કાઢવા તે લખો',
   'Only this much is left in this batch:': 'આ બેચમાં આટલું જ બાકી છે:',
   'Remove this stock?': 'આ સ્ટોક કાઢવો છે?',

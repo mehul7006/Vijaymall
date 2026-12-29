@@ -158,8 +158,8 @@ const Map<String, String> _guPurchasesBase = {
   'Find product or scan barcode': 'વસ્તુ શોધો અથવા બારકોડ સ્કેન કરો',
   'Added by barcode': 'બારકોડથી ઉમેર્યું',
   'in stock': 'સ્ટોકમાં',
-  'Search for a product and tap it to add a line. Weighed items are counted in grams.':
-      'વસ્તુ શોધી તેના પર ટેપ કરી લાઇન ઉમેરો. વજનથી વેચાતી વસ્તુ ગ્રામમાં ગણાય છે.',
+  'Search for a product and tap it to add a line. Weighed items are counted in kg.':
+      'વસ્તુ શોધી તેના પર ટેપ કરી લાઇન ઉમેરો. વજનથી વેચાતી વસ્તુ કિલોમાં ગણાય છે.',
   'This product is already in the list.': 'આ વસ્તુ યાદીમાં પહેલેથી છે.',
   'Add at least one product': 'ઓછામાં ઓછી એક વસ્તુ ઉમેરો',
   'Last cost': 'છેલ્લી કિંમત',

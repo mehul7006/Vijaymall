@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../data/stock_text.dart';
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart';
 import '../../data/api/dto.dart';
@@ -638,7 +639,7 @@ class _HotSaleBodyState extends State<_HotSaleBody> {
             chip,
           ]),
           const SizedBox(height: 3),
-          Text('$win · ${p.qtyOnHand} ${gt('in stock')}', style: _sub),
+          Text('$win · ${p.stockLabel} ${gt('in stock')}', style: _sub),
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 6, children: [
             AppChip(gt('Override'),
@@ -721,7 +722,7 @@ class _HotSaleBodyState extends State<_HotSaleBody> {
                 SheetOption(
                   title:
                       '${p.nameEn ?? ''}${(p.packSize ?? '').isEmpty ? '' : ' · ${p.packSize}'}',
-                  sub: '${p.qtyOnHand} ${gt('in stock')}',
+                  sub: '${p.stockLabel} ${gt('in stock')}',
                   selected: false,
                   onTap: () {
                     Navigator.of(ctx).pop();

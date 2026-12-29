@@ -611,7 +611,7 @@ class _LowTabState extends State<_LowTab> {
                   for (var i = 0; i < rows.length; i++)
                     _row([
                       _cell('${rows[i]['name'] ?? '-'}', 6),
-                      _cell('${_i(rows[i]['qty'])}', 2,
+                      _cell('${rows[i]['qtyText'] ?? _i(rows[i]['qty'])}', 2,
                           align: TextAlign.right,
                           bold: true,
                           color: _i(rows[i]['qty']) <= 0

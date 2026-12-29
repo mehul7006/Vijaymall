@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 
 import '../customer/missing_screen.dart';
 import 'admin_purchases_reports.dart' show showPriceHistory;
+import '../../data/stock_text.dart';
+import '../../widgets/qty_field.dart';
 import '../../data/loose_item.dart';
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
@@ -152,13 +154,6 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
     return p % 100 == 0 ? p ~/ 100 : p / 100;
   }
 
-  static int _toInt(String s, int fallback) {
-    final d = double.tryParse(s.trim());
-    if (d == null || d.isNaN) return fallback;
-    final r = d.round();
-    return r < 0 ? 0 : r;
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = StateScope.of(context);
@@ -284,13 +279,11 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
                             // on every pack of this product).
                             FieldRow(
                               children: [
-                                AppField(
+                                QtyField(
                                   label: 'Low-stock alert at',
-                                  value: '${draft.lowStock}',
-                                  numeric: true,
-                                  placeholder: 'e.g. 6',
-                                  onChanged: (s) => setState(() =>
-                                      draft.lowStock = _toInt(s, draft.lowStock)),
+                                  unit: _allWeighed(state, draft) ? _qtyUnit(state, draft, 0) : const QtyUnit(),
+                                  qty: draft.lowStock,
+                                  onChanged: (n) => setState(() => draft.lowStock = n ?? draft.lowStock),
                                 ),
                                 const SizedBox.shrink(),
                               ],
@@ -787,15 +780,46 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
 
   int get _loosePack => widget.productId == 'new' && !(_draft != null && _hasBackendPack(_draft!)) ? 0 : _posVariant;
 
+  bool _allWeighed(AppState state, Product draft) =>
+      draft.variants.isNotEmpty &&
+      [for (var i = 0; i < draft.variants.length; i++) _packWeighed(state, draft, i)].every((w) => w);
+
+  /// Pack [i] is loose goods: its stock is typed in grams (ml). The unit alone
+  /// does not tell: a packed 1 kg packet has the unit kg too but is counted.
+  bool _packWeighed(AppState state, Product draft, int i) {
+    final v = draft.variants[i];
+    if (i == _loosePack && (_looseTouched || _posFilledFor != null || v.backendId == null)) {
+      return _posSoldBy == 'WEIGHT';
+    }
+    // only the pack the counter details belong to can be new and loose
+    return v.weighed;
+  }
+
+  QtyUnit _qtyUnit(AppState state, Product draft, int i) =>
+      QtyUnit(weighed: _packWeighed(state, draft, i), unit: draft.variants[i].unit);
+
+  /// A new item became loose (or counted): the number typed as its stock keeps
+  /// reading the same, 100 pieces become 100 kg. [old] is the unit before.
+  void _keepTyped(AppState state, Product draft, QtyUnit old) {
+    final v = draft.variants[_loosePack];
+    final now = _qtyUnit(state, draft, _loosePack);
+    if (v.backendId != null || old.weighed == now.weighed) return;
+    v.stock = v.stock * now.factor ~/ old.factor;
+    if (draft.variants.length == 1) draft.lowStock = draft.lowStock * now.factor ~/ old.factor;
+  }
+
   bool _weightUnit(AppState state, String code) =>
       state.units.any((u) => u.code == code && u.soldBy == 'WEIGHT');
 
   void _setLoose(AppState state, Product draft, bool on) {
+    final has = _loosePack < draft.variants.length;
+    final old = has ? _qtyUnit(state, draft, _loosePack) : const QtyUnit();
     _posSoldBy = on ? 'WEIGHT' : 'UNIT';
-    if (on && _loosePack < draft.variants.length) {
+    if (on && has) {
       final v = draft.variants[_loosePack];
       if (!_weightUnit(state, v.unit)) v.unit = _unitCode(state, _looseKg) ?? v.unit;
     }
+    if (has) _keepTyped(state, draft, old);
   }
 
   void _setLooseUnit(AppState state, Product draft, bool kg) {
@@ -847,13 +871,13 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
           onChanged: (v) => setState(() => _setLooseUnit(state, draft, v == 'kg')),
         ),
         const SizedBox(height: 8),
-        Hint(gt('Price and MRP are always for 1 kg, also when the weight is typed in grams. Stock is counted in grams: 2500 = 2.5 kg.')),
+        Hint(gt('Price and MRP are always for 1 kg, also when the weight is typed in grams. Stock is typed in the same unit as on the purchase bill.')),
         const SizedBox(height: 12),
       ] else if (saved &&
           _posFilledFor != null &&
           looksLoose(draft.name, '${draft.category} ${_catName(state, draft.category)}')) ...[
         Text(
-            gt('This looks like a loose item, but the counter does not ask for its weight. Switch it on, then check the price (per kg) and the stock (in grams).'),
+            gt('This looks like a loose item, but the counter does not ask for its weight. Switch it on, then check the price (per kg) and the stock (in kg).'),
             style: const TextStyle(
                 fontFamily: AppTheme.uiFont, fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.red)),
         const SizedBox(height: 12),
@@ -1339,10 +1363,10 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                _weightUnit(st, v.unit)
+                _packWeighed(st, draft, i)
                     ? (weightSuffix(v.unit) == 'litre' || weightSuffix(v.unit) == 'ml'
-                        ? 'Price and MRP are per litre. Stock is in ml.'
-                        : 'Price and MRP are per kg. Stock is in grams.')
+                        ? 'Price and MRP are per litre.'
+                        : 'Price and MRP are per kg.')
                     : 'Price and MRP are per ${_unitLabel(v.unit).toLowerCase()}',
                 style: const TextStyle(
                   fontFamily: AppTheme.uiFont,
@@ -1372,14 +1396,13 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
                 onChanged: (s) =>
                     setState(() => v.mrp = _toMoney(s, v.mrp)),
               ),
-              AppField(
+              QtyField(
                 label: 'Stock',
-                value: '${v.stock}',
+                unit: _qtyUnit(st, draft, i),
+                qty: v.stock,
                 error: _localErr['pack$i.stock'] ??
                     ApiException.fieldError(packErr, ['qtyOnHand', 'stock']),
-                numeric: true,
-                onChanged: (s) =>
-                    setState(() => v.stock = _toInt(s, v.stock)),
+                onChanged: (n) => setState(() => v.stock = n ?? v.stock),
               ),
             ],
           ),
@@ -1468,12 +1491,15 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
               onTap: () {
                 Navigator.of(ctx).pop();
                 setState(() {
+                  final state = StateScope.read(this.context);
+                  final old = _qtyUnit(state, draft, i);
                   draft.variants[i].unit = u.code;
                   // The pack the POS details belong to follows its unit: kg / g / litre / ml = loose, sold by weight.
                   if (i == _loosePack) {
                     _looseTouched = true;
                     _posSoldBy = u.soldBy == 'WEIGHT' ? 'WEIGHT' : 'UNIT';
                     _looseKg = typedInKg(u.code);
+                    _keepTyped(state, draft, old);
                   }
                 });
               },

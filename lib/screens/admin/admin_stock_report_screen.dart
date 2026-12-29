@@ -1,5 +1,6 @@
 import 'dart:convert' show utf8;
 
+import '../../data/stock_text.dart';
 import '../../data/ist.dart';
 import 'package:flutter/material.dart';
 
@@ -70,9 +71,9 @@ class _Outs {
   int get total => _q.values.fold(0, (a, b) => a + b);
 
   /// `Destroyed −3 · Returned to supplier −2`: everything but the sold units.
-  String get notSold => [
+  String notSold(String Function(int) text) => [
         for (final o in _Out.values.skip(1))
-          if (this[o] > 0) '${gt(_outLabels[o]!)} −${this[o]}',
+          if (this[o] > 0) '${gt(_outLabels[o]!)} −${text(this[o])}',
       ].join(' · ');
 }
 
@@ -156,7 +157,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
   void _exportCsv(_StockDayData data) {
     final b = StringBuffer('Item,In,Sold,Destroyed,Returned to supplier,Count / correction,Net,On shelf\r\n');
     for (final r in data.rows) {
-      b.write('${_csv(r.name)},${r.inQty},${r.outs[_Out.sold]},${r.outs[_Out.destroyed]},${r.outs[_Out.supplier]},${r.outs[_Out.other]},${r.inQty - r.outs.total},${r.shelf}\r\n');
+      b.write('${[r.name, r.moved((p) => p.inQty).text(), for (final o in _Out.values) r.moved((p) => p.outs[o]).text(), r.net.text(), r.shelfText].map(_csv).join(',')}\r\n');
     }
     final ok = downloadBytes(
         utf8.encode(b.toString()), 'stock-movement-$_day.csv', 'text/csv');
@@ -274,6 +275,8 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
           label: key,
           inQty: 0,
           shelf: pv?.stock,
+          // a movement of a pack that was renamed since still finds its unit
+          v: pv ?? p?.variants.where((v) => v.label == key).firstOrNull ?? p?.variants.firstOrNull,
         );
       }
       return item.packs[key]!;
@@ -338,13 +341,17 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
     final allRows = moved..addAll(idle);
     return _StockDayData(
       rows: allRows,
-      inTotal: moved.fold<int>(0, (sum, i) => sum + i.inQty),
-      outs: {for (final o in _Out.values) o: moved.fold<int>(0, (sum, i) => sum + i.outs[o])},
-      shelfTotal:
-          state.products.fold<int>(0, (sum, p) => sum + p.stock),
+      inTotal: _total(moved, (p) => p.inQty),
+      outs: {for (final o in _Out.values) o: _total(moved, (p) => p.outs[o])},
+      shelfTotal: [
+        for (final p in state.products) ...p.variants
+      ].fold(StockSum(), (sum, v) => sum..add(v.stock, v)),
       movedCount: moved.length,
     );
   }
+
+  static StockSum _total(List<_StockItem> rows, int Function(_StockPack) of) =>
+      rows.fold(StockSum(), (sum, i) => sum..addAll(i.moved(of)));
 
   void _pickDay() {
     final parts = _day.split('-').map(int.parse).toList();
@@ -454,6 +461,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
         label: v.label,
         inQty: packMoves.fold<int>(0, (sum, m) => sum + m.qty),
         shelf: state.variantStock(p, i),
+        v: v,
         outs: _outsOf(packSales),
       ));
     }
@@ -594,7 +602,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
                                 tint: AppColors.green,
                                 bg: AppColors.greenTint,
                                 label: gt('Stock in'),
-                                value: '+${data.inTotal}',
+                                value: data.inTotal.text('+'),
                                 deltaHint: gt('units received'),
                               ),
                               KpiCard(
@@ -603,7 +611,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
                                 bg: AppColors.redTint,
                                 label: gt('Sold'),
                                 value:
-                                    '${data.outs[_Out.sold]! > 0 ? '−' : ''}${data.outs[_Out.sold]}',
+                                    data.outs[_Out.sold]!.text('−'),
                                 deltaHint: gt('units in orders'),
                               ),
                               for (final (o, icon, hint) in const [
@@ -616,7 +624,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
                                   tint: AppColors.goldInk,
                                   bg: AppColors.goldTint,
                                   label: gt(_outLabels[o]!),
-                                  value: '${data.outs[o]! > 0 ? '−' : ''}${data.outs[o]}',
+                                  value: data.outs[o]!.text('−'),
                                   deltaHint: gt(hint),
                                 ),
                               KpiCard(
@@ -625,7 +633,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
                                 bg: AppColors.goldTint,
                                 label: gt('Net movement'),
                                 value:
-                                    '${data.net > 0 ? '+' : ''}${data.net}',
+                                    data.net.signed,
                                 deltaHint: gt('in minus out'),
                               ),
                               KpiCard(
@@ -633,7 +641,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
                                 tint: AppColors.navy,
                                 bg: AppColors.navyTint,
                                 label: gt('On shelf'),
-                                value: '${data.shelfTotal}',
+                                value: data.shelfTotal.text(),
                                 deltaHint: gt('all packs now'),
                               ),
                             ]),
@@ -834,9 +842,9 @@ final List<String> _months = [
 /// Computed movement data for one day.
 class _StockDayData {
   final List<_StockItem> rows;
-  final int inTotal;
-  final Map<_Out, int> outs;
-  final int shelfTotal;
+  final StockSum inTotal;
+  final Map<_Out, StockSum> outs;
+  final StockSum shelfTotal;
   final int movedCount;
 
   const _StockDayData({
@@ -847,7 +855,13 @@ class _StockDayData {
     required this.movedCount,
   });
 
-  int get net => inTotal - outs.values.fold(0, (a, b) => a + b);
+  StockSum get net {
+    final sum = StockSum()..addAll(inTotal);
+    for (final o in outs.values) {
+      sum.addAll(o, minus: true);
+    }
+    return sum;
+  }
 }
 
 /// One product's movement on a day.
@@ -871,6 +885,14 @@ class _StockItem {
     required this.inQty,
     required this.shelf,
   });
+
+  /// One kind of movement over all packs, pieces apart from weights.
+  StockSum moved(int Function(_StockPack) of) =>
+      packs.values.fold(StockSum(), (sum, p) => sum..add(of(p), p.v));
+
+  StockSum get net => moved((p) => p.inQty - p.outs.total);
+
+  String get shelfText => product?.stockLabel ?? '$shelf';
 }
 
 /// One pack/variant within an item.
@@ -879,11 +901,15 @@ class _StockPack {
   int inQty;
   final _Outs outs;
   final int? shelf;
+  final Variant? v;
+
+  String text(int n) => v?.qtyText(n) ?? '$n';
 
   _StockPack({
     required this.label,
     required this.inQty,
     this.shelf,
+    this.v,
     _Outs? outs,
   }) : outs = outs ?? _Outs();
 }
@@ -1138,9 +1164,9 @@ class _StockRow extends StatelessWidget {
         .where((p) => p.inQty > 0 || p.outs.total > 0)
         .map((p) {
           final flow = <String>[];
-          if (p.inQty > 0) flow.add('+${p.inQty}');
-          if (p.outs[_Out.sold] > 0) flow.add('−${p.outs[_Out.sold]}');
-          if (!_wide(context) && p.outs.notSold.isNotEmpty) flow.add(p.outs.notSold);
+          if (p.inQty > 0) flow.add('+${p.text(p.inQty)}');
+          if (p.outs[_Out.sold] > 0) flow.add('−${p.text(p.outs[_Out.sold])}');
+          if (!_wide(context) && p.outs.notSold(p.text).isNotEmpty) flow.add(p.outs.notSold(p.text));
           return '${p.label} ${flow.join(' ')}';
         })
         .join(' · ');
@@ -1200,13 +1226,13 @@ class _StockRow extends StatelessWidget {
           ),
           Expanded(
             child: _NumCell(
-              value: item.inQty > 0 ? '+${item.inQty}' : '—',
+              value: item.inQty > 0 ? item.moved((p) => p.inQty).text('+') : '—',
               color: AppColors.green,
             ),
           ),
           Expanded(
             child: _NumCell(
-              value: item.outs[_Out.sold] > 0 ? '−${item.outs[_Out.sold]}' : '—',
+              value: item.outs[_Out.sold] > 0 ? item.moved((p) => p.outs[_Out.sold]).text('−') : '—',
               color: AppColors.red,
             ),
           ),
@@ -1214,13 +1240,13 @@ class _StockRow extends StatelessWidget {
             for (final o in _Out.values.skip(1))
               Expanded(
                 child: _NumCell(
-                  value: item.outs[o] > 0 ? '−${item.outs[o]}' : '—',
+                  value: item.outs[o] > 0 ? item.moved((p) => p.outs[o]).text('−') : '—',
                   color: AppColors.goldInk,
                 ),
               ),
           Expanded(
             child: _NumCell(
-              value: item.shelf > 0 ? '${item.shelf}' : '—',
+              value: item.shelf > 0 ? item.shelfText : '—',
               color: AppColors.navy,
             ),
           ),
@@ -1324,6 +1350,9 @@ class _StockItemSheet extends StatelessWidget {
     required this.packs,
   });
 
+  StockSum _sum(int Function(_StockPack) of) =>
+      packs.fold(StockSum(), (sum, p) => sum..add(of(p), p.v));
+
   @override
   Widget build(BuildContext context) {
     final moveWord = moves.length == 1 ? 'receipt' : 'receipts';
@@ -1345,7 +1374,7 @@ class _StockItemSheet extends StatelessWidget {
                   tint: AppColors.green,
                   bg: AppColors.greenTint,
                   label: gt('Stock in'),
-                  value: '+$inQty',
+                  value: _sum((p) => p.inQty).text('+'),
                   sub: gt('units received'),
                 ),
               ),
@@ -1355,7 +1384,7 @@ class _StockItemSheet extends StatelessWidget {
                   tint: AppColors.red,
                   bg: AppColors.redTint,
                   label: gt('Sold'),
-                  value: '${outs[_Out.sold] > 0 ? '−' : ''}${outs[_Out.sold]}',
+                  value: _sum((p) => p.outs[_Out.sold]).text('−'),
                   sub: gt('units in orders'),
                 ),
               ),
@@ -1365,15 +1394,19 @@ class _StockItemSheet extends StatelessWidget {
                   tint: AppColors.navy,
                   bg: AppColors.navyTint,
                   label: gt('On shelf'),
-                  value: '${product.stock}',
+                  value: product.stockLabel,
                   sub: gt('all packs now'),
                 ),
               ),
             ],
           ),
-          if (outs.notSold.isNotEmpty) ...[
+          if (outs.notSold((_) => '').isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text(outs.notSold,
+            Text(
+                [
+                  for (final o in _Out.values.skip(1))
+                    if (outs[o] > 0) '${gt(_outLabels[o]!)} ${_sum((p) => p.outs[o]).text('−')}',
+                ].join(' · '),
                 style: const TextStyle(fontFamily: AppTheme.uiFont, fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.goldInk)),
           ],
           const SizedBox(height: 14),
@@ -1427,7 +1460,7 @@ class _StockItemSheet extends StatelessWidget {
           for (final o in _Out.values.skip(1))
             if (outs[o] > 0) ...[
               const SizedBox(height: 12),
-              _SectionHead(gt(_outLabels[o]!), '−${outs[o]}'),
+              _SectionHead(gt(_outLabels[o]!), _sum((p) => p.outs[o]).text('−')),
               _card(
                 child: Column(children: [
                   for (final (i, s) in rowsOf(o).indexed)
@@ -1615,6 +1648,7 @@ class _MoveRow extends StatelessWidget {
                 m.variantIndex < product.variants.length
             ? product.variants[m.variantIndex].label
             : 'Pack');
+    final v = product.variants.where((v) => v.label == label).firstOrNull ?? product.variants.firstOrNull;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 9),
       decoration: BoxDecoration(
@@ -1643,7 +1677,7 @@ class _MoveRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '+${m.qty} × $label',
+                  v != null && v.weighed ? '+${v.qtyText(m.qty)}' : '+${m.qty} × $label',
                   style: const TextStyle(
                     fontFamily: AppTheme.uiFont,
                     fontSize: 13,
@@ -1732,7 +1766,7 @@ class _SaleRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '−${sale['qty']} × $packLabel',
+                    pv != null && pv.weighed ? '−${pv.qtyText(sale['qty'] as int)}' : '−${sale['qty']} × $packLabel',
                     style: const TextStyle(
                       fontFamily: AppTheme.uiFont,
                       fontSize: 13,
@@ -1796,7 +1830,7 @@ class _PackRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${gt('In')} +${pack.inQty} · ${gt('Sold')} −${pack.outs[_Out.sold]}${pack.outs.notSold.isEmpty ? '' : ' · ${pack.outs.notSold}'}',
+                  '${gt('In')} +${pack.text(pack.inQty)} · ${gt('Sold')} −${pack.text(pack.outs[_Out.sold])}${pack.outs.notSold(pack.text).isEmpty ? '' : ' · ${pack.outs.notSold(pack.text)}'}',
                   style: const TextStyle(
                     fontFamily: AppTheme.uiFont,
                     fontSize: 11,
@@ -1811,7 +1845,7 @@ class _PackRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                '${pack.shelf ?? 0}',
+                pack.text(pack.shelf ?? 0),
                 style: const TextStyle(
                   fontFamily: AppTheme.uiFont,
                   fontSize: 13,

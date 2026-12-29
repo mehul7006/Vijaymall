@@ -34,6 +34,9 @@ class Variant {
   String? backendId;
   bool active;
 
+  /// Loose goods sold by weight: [stock] is in grams (ml), prices are per kg.
+  bool weighed;
+
   /// Running flash-sale offer for this pack. While it is set, [price] is the
   /// flash price the server charges and [listPrice] is the normal price.
   FlashOffer? flash;
@@ -47,6 +50,7 @@ class Variant {
     this.stock = 0,
     this.backendId,
     this.active = true,
+    this.weighed = false,
     this.flash,
     this.listPrice,
   });
@@ -63,6 +67,7 @@ class Variant {
       stock: stock,
       backendId: backendId,
       active: active,
+      weighed: weighed,
       flash: flash,
       listPrice: listPrice);
 }

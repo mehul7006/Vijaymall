@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../data/stock_text.dart';
 import '../../data/api/api_exception.dart';
 import '../../data/api/lots_api.dart';
 import '../../data/api/lots_dto.dart';
 import '../../data/ist.dart';
 import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/app_state.dart' show AppState, money;
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
@@ -72,13 +74,22 @@ class LotUnit {
   final bool weight;
   final String pack;
   final String productName;
-  const LotUnit({this.weight = false, this.pack = '', this.productName = ''});
+  final String unit;
+  const LotUnit({this.weight = false, this.pack = '', this.productName = '', this.unit = 'kg'});
+
+  /// How its quantities are typed.
+  QtyUnit get input => QtyUnit(weighed: weight, unit: unit);
 
   /// `10 x 1 kg` / `750 g` / `10`.
   String qty(int n) {
-    if (weight) return lKg(n);
+    if (weight) return stockText(n, weighed: true, unit: unit);
     return pack.isEmpty ? '$n' : '$n x $pack';
   }
+
+  /// The cost is stored per gram (ml) for loose goods: shown per kg (L).
+  String cost(double paise) => weight
+      ? '${lCost(paise * 1000)} / ${typedInLitres(unit) ? 'L' : 'kg'}'
+      : lCost(paise);
 
   /// `+10 x 1 kg` (stock added) with an explicit sign.
   String signed(int n, {bool minus = false}) =>
@@ -90,13 +101,9 @@ LotUnit lotUnitFor(AppState state, String variantId) {
   for (final p in state.products) {
     for (final v in p.variants) {
       if (v.backendId == variantId) {
-        var weight = false;
-        for (final u in state.activeUnits) {
-          if (u.code == v.unit && u.soldBy == 'WEIGHT') weight = true;
-        }
         var pack = v.label.trim();
         if (pack.isEmpty) pack = v.unit.trim();
-        return LotUnit(weight: weight, pack: pack, productName: p.name);
+        return LotUnit(weight: v.weighed, pack: pack, productName: p.name, unit: v.unit);
       }
     }
   }
@@ -311,7 +318,7 @@ class LotCard extends StatelessWidget {
                   color: lot.qtyRemaining == 0 ? AppColors.ink3 : null),
               LotsKv('Sold or removed', unit.qty(lot.qtySold)),
               LotsKv('Unit cost',
-                  lot.costKnown ? lCost(lot.unitCost) : gt('Cost unknown'),
+                  lot.costKnown ? unit.cost(lot.unitCost) : gt('Cost unknown'),
                   color: lot.costKnown ? null : AppColors.red),
               LotsKv('MRP',
                   lot.mrpPaise == null ? gt('Variant price') : lRs(lot.mrpPaise!)),
@@ -445,6 +452,7 @@ Future<bool> editLotBatch(BuildContext context,
 /// `PUT /admin/stock/lots/{id}/price`: sets or clears this lot's own selling
 /// price and MRP. Returns true when saved.
 Future<bool> editLotPrice(BuildContext context, LotRow lot) async {
+  final unit = lotUnitFor(StateScope.read(context), lot.productId);
   final price = TextEditingController(text: _paiseText(lot.pricePaise));
   final mrp = TextEditingController(text: _paiseText(lot.mrpPaise));
   var busy = false;
@@ -491,8 +499,8 @@ Future<bool> editLotPrice(BuildContext context, LotRow lot) async {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-              '${gt('Received')} ${lDate(lot.receivedAt)} · ${gt('Left')} ${lot.qtyRemaining} · '
-              '${gt('Unit cost')} ${lot.costKnown ? lCost(lot.unitCost) : gt('Cost unknown')}',
+              '${gt('Received')} ${lDate(lot.receivedAt)} · ${gt('Left')} ${unit.qty(lot.qtyRemaining)} · '
+              '${gt('Unit cost')} ${lot.costKnown ? unit.cost(lot.unitCost) : gt('Cost unknown')}',
               style: lSub),
           const SizedBox(height: 12),
           AppField(

@@ -144,7 +144,7 @@ const Map<String, String> guPosfix = {
 
 /// Sentences with a number in them ("Only 3 in stock", "Only 500 g in stock").
 String? guPosfixDynamic(String en) {
-  final m = RegExp(r'^Only (\d+)( g)? in stock$').firstMatch(en);
+  final m = RegExp(r'^Only ([\d.]+)( (?:g|kg|ml|L))? in stock$').firstMatch(en);
   if (m != null) return 'સ્ટોકમાં ફક્ત ${m.group(1)}${m.group(2) ?? ''} છે';
   return null;
 }

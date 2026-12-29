@@ -289,7 +289,7 @@ class _LotsValuationTabState extends State<LotsValuationTab> {
                           : 'Stock value',
                       lRs(v.total.valuePaise))),
               const SizedBox(width: 10),
-              Expanded(child: _statBox('Units in stock', '${v.total.qty}')),
+              Expanded(child: _statBox('Units in stock', v.total.qtyText)),
             ],
           ),
           const SizedBox(height: 12),
@@ -318,7 +318,7 @@ class _LotsValuationTabState extends State<LotsValuationTab> {
                               children: [
                                 Text(r.name, style: lHead),
                                 Text(
-                                    '${r.qty} ${gt('units')}${r.costUnknownQty > 0 ? ' · ${r.costUnknownQty} ${gt('with unknown cost')}' : ''}',
+                                    '${r.qtyText}${RegExp(r'^\d+$').hasMatch(r.qtyText) ? ' ${gt('units')}' : ''}${r.costUnknownQty > 0 ? ' · ${r.costUnknownText} ${gt('with unknown cost')}' : ''}',
                                     style: TextStyle(
                                         fontFamily: AppTheme.uiFont,
                                         fontSize: 11.5,

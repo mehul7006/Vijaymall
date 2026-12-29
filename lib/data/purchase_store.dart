@@ -18,7 +18,7 @@ String qtyWithPack(int qty, PackInfo? p, {bool plus = true}) {
   if (p == null) return '$sign$qty';
   final unit = p.unit.trim().toLowerCase();
   if (p.weighed) {
-    final liquid = const ['l', 'ltr', 'ml'].contains(unit);
+    final liquid = const ['l', 'ltr', 'litre', 'liter', 'ml'].contains(unit);
     if (qty.abs() >= 1000) {
       final big = qty / 1000;
       final t = big.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');

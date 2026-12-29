@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../data/stock_text.dart';
 import '../../data/api/api_service.dart' show paiseToRupees;
 import '../../data/api/dto.dart' show DashboardDto, TopItemDto;
 import '../../data/seed_data.dart' as seed;
@@ -198,12 +199,12 @@ Widget _stockRow(AppState state, Product p, {bool divider = true}) {
           Pill.out('Out of stock')
         else
           Text(
-            '${p.stock} left',
+            '${p.stockLabel} left',
             style: TextStyle(
               fontFamily: AppTheme.uiFont,
               fontSize: 13,
               fontWeight: FontWeight.w800,
-              color: p.stock <= 5 ? AppColors.red : AppColors.goldInk,
+              color: p.stock <= (p.weighed ? 5000 : 5) ? AppColors.red : AppColors.goldInk,
             ),
           ),
       ],

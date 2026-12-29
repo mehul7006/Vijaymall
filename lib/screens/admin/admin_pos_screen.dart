@@ -6,6 +6,7 @@ import 'package:flutter/material.dart' hide Stepper;
 import 'package:flutter/services.dart' show FilteringTextInputFormatter, LogicalKeyboardKey;
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../data/stock_text.dart';
 import '../../data/loose_item.dart';
 import '../../data/scanner.dart';
 import '../../data/shortcut_hub.dart';
@@ -666,8 +667,7 @@ class _PosBodyState extends State<_PosBody> {
   String _stockMsg(PosProductDto? p, int stock) {
     final name = p == null ? '' : '${_label(p)}: ';
     if (stock <= 0) return '$name${gt('Out of stock')}';
-    final unit = p?.soldBy == 'WEIGHT' ? ' g' : '';
-    return '$name${gt('Only $stock$unit in stock')}';
+    return '$name${gt('Only ${stockText(stock, weighed: p?.soldBy == 'WEIGHT', unit: p?.unit ?? '')} in stock')}';
   }
 
   /// What line [index] may hold of [stock]: less what the other lines of the
@@ -853,11 +853,11 @@ class _PosBodyState extends State<_PosBody> {
         }
         final onHand = _leftFor(index, shelf)!;
         if (v > onHand) {
-          final unit = weighed ? ' g' : ' ${gt('units')}';
+          final left = weighed ? stockText(onHand, weighed: true, unit: p.unit ?? '') : '$onHand ${gt('units')}';
           showToast(
               onHand <= 0
                   ? '${_label(p)}: ${gt('Stock not available in store')}'
-                  : '${_label(p)}: ${gt('Stock not available in store. Only')} $onHand$unit ${gt('available')}',
+                  : '${_label(p)}: ${gt('Stock not available in store. Only')} $left ${gt('available')}',
               'error');
           // Bill only what is there; the price is re-quoted for that quantity.
           setState(() {
@@ -4164,7 +4164,7 @@ class _PosBodyState extends State<_PosBody> {
                   Text(
                     stock <= 0
                         ? gt('Out of stock')
-                        : gt('Only $stock${weighed ? ' g' : ''} in stock'),
+                        : gt('Only ${stockText(stock, weighed: weighed, unit: known?.unit ?? '')} in stock'),
                     style: const TextStyle(
                         fontFamily: AppTheme.uiFont,
                         fontSize: 12,

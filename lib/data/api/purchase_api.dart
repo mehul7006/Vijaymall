@@ -289,14 +289,9 @@ class PurchaseApi {
 
   /// Product unit / pack size / sold-by, for `+10 x 500 g`.
   Future<PackInfo?> packOf(String productId) async {
-    final r = await Future.wait<dynamic>([
-      _client.get('/admin/products/$productId'),
-      _client.get('/admin/products/$productId/pos').catchError((_) => null),
-    ]);
-    final j = Map<String, dynamic>.from(r[0] as Map);
-    final pos = r[1] is Map ? Map<String, dynamic>.from(r[1] as Map) : const {};
+    final j = Map<String, dynamic>.from(await _client.get('/admin/products/$productId') as Map);
     return PackInfo('${j['unit'] ?? ''}', '${j['packSize'] ?? ''}',
-        weighed: pos['soldBy'] == 'WEIGHT');
+        weighed: j['soldBy'] == 'WEIGHT');
   }
 
   /// True when the product is sold by weight (stock counted in grams).

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../data/purchase_store.dart';
+import '../../data/stock_text.dart';
 import '../../data/api/api_client.dart' show newIdempotencyKey;
 import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
@@ -90,6 +92,8 @@ class _StockRemoveTabState extends State<StockRemoveTab> {
       _key = null;
     });
     try {
+      await PurchaseStore.instance.ensurePacks([id]);
+      if (PurchaseStore.instance.packOf(id) == null) throw StateError('unit unknown');
       final all = <LotRow>[];
       for (var p = 0; p < 10; p++) {
         final page = await LotsApi.instance.lots(id, onlyOpen: true, page: p, size: 50);
@@ -113,7 +117,13 @@ class _StockRemoveTabState extends State<StockRemoveTab> {
     }
   }
 
-  int? get _n => int.tryParse(_qty.text.trim());
+  /// Known before the batches are shown (see [_open]).
+  LotUnit get _unit {
+    final p = PurchaseStore.instance.packOf(_variant ?? '');
+    return p == null ? const LotUnit() : LotUnit(weight: p.weighed, pack: p.packSize.isEmpty ? p.unit : p.packSize, unit: p.unit);
+  }
+
+  int? get _n => _unit.input.parse(_qty.text);
 
   String _cost(LotRow l, int n) => l.costKnown ? lRs((l.unitCost * n).round()) : gt('Cost unknown');
 
@@ -188,7 +198,7 @@ class _StockRemoveTabState extends State<StockRemoveTab> {
   @override
   Widget build(BuildContext context) {
     final state = StateScope.of(context);
-    final unit = _variant == null ? const LotUnit() : lotUnitFor(state, _variant!);
+    final unit = _unit;
     final lot = _lot;
     final n = _n;
     final report = state.mayOpen('/admin/destroyed-stock');
@@ -226,7 +236,7 @@ class _StockRemoveTabState extends State<StockRemoveTab> {
               for (final p in _hits!)
                 if (p.id != null)
                   AppChip(
-                      '${p.nameEn ?? 'Item'}${(p.packSize ?? '').isEmpty ? '' : ' · ${p.packSize}'} · ${p.qtyOnHand} ${gt('in stock')}',
+                      '${p.nameEn ?? 'Item'}${(p.packSize ?? '').isEmpty ? '' : ' · ${p.packSize}'} · ${p.stockLabel} ${gt('in stock')}',
                       small: true,
                       selected: false,
                       onTap: () {
@@ -255,7 +265,7 @@ class _StockRemoveTabState extends State<StockRemoveTab> {
             Text('3. ${gt('How many and why')}', style: lHead),
             const SizedBox(height: 6),
             AppField(
-                label: unit.weight ? 'Quantity to remove (grams)' : 'Quantity to remove',
+                label: unit.input.label(gt('Quantity to remove')),
                 controller: _qty,
                 numeric: true,
                 maxLength: 9,

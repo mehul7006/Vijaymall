@@ -18,9 +18,9 @@ import '../../widgets/report_download.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import 'admin_labels_common.dart' show labelText;
-import 'admin_purchases_common.dart' show pDate, pRs, pickYmd, ymd;
+import 'admin_purchases_common.dart' show pDate, pRs, pickYmd, ymd, pf;
 import 'admin_purchases_detail.dart' show returnSettlementText;
-import 'admin_stock_lots_common.dart' show LotUnit, lotUnitFor;
+import 'admin_stock_lots_common.dart' show LotUnit;
 import 'admin_stock_remove.dart';
 
 /// `#/admin/destroyed-stock` — stock removed without a sale (damaged, expired,
@@ -183,7 +183,7 @@ class _AdminDestroyedStockScreenState extends State<AdminDestroyedStockScreen> {
 
   /// Asks how many of a removal go back to the supplier and makes the debit note.
   Future<void> _sendToSupplier(Map x, int left, LotUnit unit) async {
-    final qty = TextEditingController(text: '$left');
+    final qty = TextEditingController(text: unit.input.typed(left));
     String? err, key;
     var busy = false;
     await showAppSheet<void>(
@@ -191,9 +191,9 @@ class _AdminDestroyedStockScreenState extends State<AdminDestroyedStockScreen> {
       title: gt('Send to supplier'),
       builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
         Future<void> save() async {
-          final n = int.tryParse(qty.text.trim());
+          final n = unit.input.parse(qty.text);
           if (n == null || n < 1 || n > left) {
-            set(() => err = '${gt('Enter a number from 1 to')} $left');
+            set(() => err = unit.weight ? pf('At most {0}', [unit.qty(left)]) : '${gt('Enter a number from 1 to')} $left');
             return;
           }
           set(() {
@@ -235,7 +235,7 @@ class _AdminDestroyedStockScreenState extends State<AdminDestroyedStockScreen> {
               style: labelText(12.5, FontWeight.w600, AppColors.ink3)),
           const SizedBox(height: 12),
           AppField(
-              label: unit.weight ? 'How many grams go back' : 'How many go back',
+              label: unit.weight ? unit.input.label(gt('Return qty')) : 'How many go back',
               controller: qty,
               numeric: true,
               maxLength: 9,
@@ -259,7 +259,7 @@ class _AdminDestroyedStockScreenState extends State<AdminDestroyedStockScreen> {
     final at = toIst(DateTime.parse('${x['at']}'));
     final h = at.hour % 12 == 0 ? 12 : at.hour % 12;
     final time = '${pDate(ymd(at))}, $h:${at.minute.toString().padLeft(2, '0')} ${at.hour < 12 ? 'AM' : 'PM'}';
-    final unit = lotUnitFor(StateScope.of(context), '${x['productId']}');
+    final unit = LotUnit(weight: x['weighedUnit'] != null, unit: '${x['weighedUnit'] ?? ''}');
     final qty = (x['qty'] as num).toInt();
     int n(String k) => (x[k] as num?)?.toInt() ?? 0;
     final sent = n('returnedQty');

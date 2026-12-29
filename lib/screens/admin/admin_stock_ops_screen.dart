@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../state/gu_strings.dart';
 
+import '../../data/stock_text.dart';
 import '../../data/api/api_client.dart' show newIdempotencyKey;
 import '../../data/api/api_exception.dart';
 import '../../data/validators.dart';
@@ -144,9 +145,7 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
 
   void _addLine(AdminProductDto p) {
     if (p.id == null || _lines.any((l) => l.productId == p.id)) return;
-    unawaited(PurchaseStore.instance.ensurePacks([p.id!]).then((_) {
-      if (mounted) setState(() {});
-    }));
+    PurchaseStore.instance.rememberPack(p.id!, p.unit, p.packSize, weighed: p.weighed);
     final label = [
       p.nameEn ?? 'Item',
       if ((p.packSize ?? '').isNotEmpty) p.packSize!,
@@ -159,14 +158,18 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
     });
   }
 
-  int? _int(String s) => int.tryParse(s.trim());
-
   /// One optional `Idempotency-Key` per stock count: kept while the same
   /// count is retried after a timeout, dropped once the server answered.
   String? _takeKey;
 
   /// Per-line error text under the counted-quantity input (product id).
   final Map<String, String> _lineErr = {};
+
+  /// kg for loose goods, as on the purchase bill.
+  QtyUnit _unit(_Line l) {
+    final p = PurchaseStore.instance.packOf(l.productId);
+    return p == null ? const QtyUnit() : QtyUnit.of(p);
+  }
 
   Future<void> _stockTake() async {
     if (_lines.isEmpty) {
@@ -180,13 +183,17 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
     final items = <Map<String, dynamic>>[];
     final errs = <String, String>{};
     for (final l in _lines) {
-      final m = Validators.whole(l.qty.text,
-          label: 'Counted quantity', required: true, min: 0, max: 100000000);
+      final unit = _unit(l);
+      final counted = unit.parse(l.qty.text);
+      final m = unit.weighed
+          ? (counted == null ? 'Enter the weight, for example 2.5' : null)
+          : Validators.whole(l.qty.text,
+              label: 'Counted quantity', required: true, min: 0, max: 100000000);
       if (m != null) {
         errs[l.productId] = gt(m);
         continue;
       }
-      items.add({'productId': l.productId, 'countedQty': _int(l.qty.text)});
+      items.add({'productId': l.productId, 'countedQty': counted});
     }
     setState(() {
       _lineErr
@@ -309,7 +316,7 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
               AppChip(
                 '${p.nameEn ?? 'Item'}'
                 '${(p.packSize ?? '').isEmpty ? '' : ' · ${p.packSize}'}'
-                ' · ${p.qtyOnHand} in stock',
+                ' · ${p.stockLabel} ${gt('in stock')}',
                 small: true,
                 selected: false,
                 onTap: () => _addLine(p),
@@ -323,7 +330,7 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
   Widget _lineEditors({required bool withCost}) {
     if (_lines.isEmpty) {
       return const Hint('Search for a product and tap it to add a line. '
-          'Weighed items are counted in grams.');
+          'Weighed items are counted in kg.');
     }
     return Column(children: [
       for (final l in _lines)
@@ -349,15 +356,15 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
             const SizedBox(height: 6),
             FieldRow(children: [
               AppField(
-                label: withCost ? 'Qty received' : 'Counted qty',
+                label: withCost
+                    ? 'Qty received'
+                    : _unit(l).label(gt('Counted qty')),
                 controller: l.qty,
                 numeric: true,
                 error: _lineErr[l.productId],
                 onChanged: (_) {
                   _takeKey = null; // a changed count is a new request
-                  if (_lineErr.containsKey(l.productId)) {
-                    setState(() => _lineErr.remove(l.productId));
-                  }
+                  setState(() => _lineErr.remove(l.productId));
                 },
               ),
               if (withCost)
