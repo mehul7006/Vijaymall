@@ -810,7 +810,7 @@ class _ReturnBodyState extends State<_ReturnBody> {
       showToast(_msg!, 'error');
       return;
     }
-    // The backend takes `refundMode` (CASH | UPI | CARD) for the whole
+    // The backend takes `refundMode` (CASH | UPI | CARD | ADVANCE) for the whole
     // pay-out; 'BILL' sends nothing so the server uses the bill's own mode.
     final refundMode = _refundMode == 'BILL' ? null : _refundMode;
     setState(() {
@@ -1001,10 +1001,11 @@ class _ReturnBodyState extends State<_ReturnBody> {
         Text(gt('Pay the refund by'), style: _sub),
         const SizedBox(height: 4),
         ChipRail(children: [
-          for (final m in const ['BILL', 'CASH', 'UPI', 'CARD'])
+          // a customer with an account can leave the money as advance
+          for (final m in ['BILL', 'CASH', 'UPI', 'CARD', if ((sale.customerMobile ?? '').isNotEmpty) 'ADVANCE'])
             Padding(
               padding: const EdgeInsets.only(right: 8),
-              child: AppChip(m == 'BILL' ? gt('Same as bill') : m,
+              child: AppChip(m == 'BILL' ? gt('Same as bill') : m == 'ADVANCE' ? gt('Keep as advance') : m,
                   selected: _refundMode == m,
                   onTap: () => setState(() {
                         _refundMode = m;
@@ -1479,7 +1480,8 @@ class _CollectBodyState extends State<_CollectBody> {
                     const SizedBox(height: 12),
                     Text(a.name?.isNotEmpty == true ? a.name! : (a.mobile ?? ''),
                         style: _h),
-                    _kv(gt('Owes'), _rs(a.balancePaise)),
+                    _kv(gt('Owes'), _rs(a.owesPaise)),
+                    if (a.advancePaise > 0) _kv(gt('Advance'), _rs(a.advancePaise)),
                     _kv(gt('Limit'), _rs(a.limitPaise)),
                     if (_ledger.isNotEmpty) ...[
                       const SizedBox(height: 6),

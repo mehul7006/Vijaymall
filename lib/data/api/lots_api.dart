@@ -52,6 +52,18 @@ class LotsApi {
         body: {'pricePaise': pricePaise, 'mrpPaise': mrpPaise});
   }
 
+  /// Removes [qty] units of a batch without a sale. The same [key] on a retry
+  /// removes nothing more.
+  Future<void> remove(String lotId, {required int qty, required String reason, required String comment, required String key}) async {
+    await _client.post('/admin/stock/lots/$lotId/remove',
+        body: {'qty': qty, 'reason': reason, 'comment': comment.trim()}, headers: {'Idempotency-Key': key});
+  }
+
+  /// Corrects the batch number and expiry date (`yyyy-mm-dd`, null = none).
+  Future<void> setBatch(String lotId, {required String batchNo, String? expiryDate}) async {
+    await _client.put('/admin/stock/lots/$lotId/batch', body: {'batchNo': batchNo.trim(), 'expiryDate': expiryDate});
+  }
+
   Future<WriteOffResult> writeOff(String lotId, {String? reason}) async {
     final r = (reason ?? '').trim();
     return WriteOffResult.fromJson(_m(await _client.post(

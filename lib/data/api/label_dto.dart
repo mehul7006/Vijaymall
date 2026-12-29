@@ -257,11 +257,21 @@ class LabelPrintItem {
   int copies;
   bool fromStock;
   final int stock;
+
+  /// The purchase (stock lot) whose price is printed; null = the price now in
+  /// Inventory with the item's own barcode.
+  final String? lotId;
+
+  /// The chosen price in words, shown under the name.
+  final String? priceText;
   LabelPrintItem(this.variantId, this.name,
-      {this.copies = 1, this.fromStock = false, this.stock = 0});
+      {this.copies = 1, this.fromStock = false, this.stock = 0, this.lotId, this.priceText});
+
+  /// One item can be listed once per price.
+  String get key => '$variantId|${lotId ?? ''}';
 
   Map<String, dynamic> toJson() =>
-      {'variantId': variantId, 'copies': fromStock ? 'fromStock' : copies};
+      {'variantId': variantId, if (lotId != null) 'lotId': lotId, 'copies': fromStock ? 'fromStock' : copies};
 }
 
 /// Raw answer of `POST /admin/labels`.

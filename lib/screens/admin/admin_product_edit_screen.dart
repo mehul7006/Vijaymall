@@ -1295,7 +1295,7 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
                             color: AppColors.red)),
                   ),
                 ],
-                IconBtn(
+                if (StateScope.of(context).can('PRODUCT_DELETE') || (draft.variants[i].backendId ?? '').isEmpty) IconBtn(
                   'trash',
                   size: 34,
                   iconSize: 14,
@@ -1438,7 +1438,7 @@ class _ProductEditBodyState extends State<_ProductEditBody> {
     final units = state.activeUnits;
     if (units.isEmpty) {
       showToast('No units yet — add kg / piece / dozen under Units first', 'error');
-      go('/admin/units');
+      if (state.can('CATEGORIES')) go('/admin/units');
       return;
     }
     final current = draft.variants[i].unit;

@@ -4,7 +4,9 @@ import '../../data/api/api_exception.dart';
 import '../../data/api/api_service.dart' show Api;
 import '../../data/ist.dart';
 import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
+import '../../widgets/buttons.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/report_download.dart';
 import '../../widgets/chrome.dart';
@@ -12,6 +14,8 @@ import '../../widgets/controls.dart';
 import '../../widgets/panels.dart';
 import 'admin_labels_common.dart' show labelText;
 import 'admin_purchases_common.dart' show pDate, pickYmd, ymd;
+import 'admin_stock_lots_common.dart' show editLotBatch;
+import 'admin_stock_remove.dart' show removeStockRoute;
 
 /// `#/admin/expiry-report` — stock still on the shelf by expiry day. Quick
 /// filters (expired, today, tomorrow, this week, next week, 30 days), one
@@ -307,12 +311,12 @@ class _AdminExpiryReportScreenState extends State<AdminExpiryReportScreen> {
           ]),
         ]),
         const Divider(height: 14),
-        for (final l in items) _lotRow(l as Map),
+        for (final l in items) _lotRow(l as Map, '${m['date']}'),
       ]),
     );
   }
 
-  Widget _lotRow(Map l) {
+  Widget _lotRow(Map l, String day) {
     final pack = '${l['packSize'] ?? ''}';
     final batch = '${l['batchNo'] ?? ''}';
     final supplier = '${l['supplierName'] ?? ''}';
@@ -324,14 +328,22 @@ class _AdminExpiryReportScreenState extends State<AdminExpiryReportScreen> {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${l['name']}${pack.isEmpty ? '' : ' · $pack'}', style: labelText(13.5, FontWeight.w800)),
+            Text('${gt('Batch')}: ${batch.isEmpty ? gt('not entered') : batch}',
+                style: labelText(12.5, FontWeight.w800, batch.isEmpty ? const Color(0xFFB7791F) : AppColors.ink)),
             Text(
                 [
-                  if (batch.isNotEmpty) '${gt('Batch')} $batch',
                   if (bought.isNotEmpty) '${gt('Bought')} $bought',
                   if (supplier.isNotEmpty) supplier,
                   if (invoice.isNotEmpty) '${gt('Inv.')} $invoice',
                 ].join(' · '),
                 style: labelText(11.5, FontWeight.w600, AppColors.ink3)),
+            if (StateScope.of(context).can('STOCK'))
+              Wrap(spacing: 18, children: [
+                AppLink(batch.isEmpty ? 'Add batch no.' : 'Change batch or expiry', onTap: () async {
+                  if (await editLotBatch(context, lotId: '${l['lotId']}', name: '${l['name']}', batchNo: batch, expiryDate: day)) _load();
+                }),
+                AppLink('Remove damaged or expired stock', onTap: () => go(removeStockRoute('${l['productId']}', '${l['lotId']}'))),
+              ]),
           ]),
         ),
         const SizedBox(width: 8),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
 import '../../widgets/controls.dart';
 import 'admin_stock_lots_common.dart';
@@ -7,7 +8,8 @@ import 'admin_stock_lots_reports.dart';
 import 'admin_stock_lots_variant.dart';
 
 /// `#/admin/stock-lots` - stock lots, lot-aware pricing, expiry, valuation and
-/// margin (`74-stock-lots-and-pricing.md`, playbook P5). ADMIN only.
+/// margin (`74-stock-lots-and-pricing.md`, playbook P5). Counter staff see the
+/// first two tabs.
 ///
 /// Query: `variant=<pack id>` opens that pack's Lots tab; `tab=lots|expiring|
 /// value|margin|health` picks the tab.
@@ -37,14 +39,17 @@ class _AdminStockLotsScreenState extends State<AdminStockLotsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // value, margin and the check have their own right
+    final admin = StateScope.of(context).can('STOCK_REPORT');
+    if (!admin && _tab != 'expiring') _tab = 'lots';
     return LotsPage(
       title: gt('Stock lots and expiry'),
-      sub: gt('Batches, cost, expiry, stock value and margin'),
+      sub: admin ? gt('Batches, cost, expiry, stock value and margin') : gt('Batches, prices and expiry'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ChipRail(children: [
-            for (final t in _tabs)
+            for (final t in admin ? _tabs : _tabs.take(2))
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: AppChip(gt(t.$2),

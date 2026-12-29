@@ -16,6 +16,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import 'admin_bank_common.dart';
@@ -215,6 +216,17 @@ class _BankSettlementsTabState extends State<BankSettlementsTab> {
             if (k != null) _filter(() => _account = k);
           },
         ),
+        const SizedBox(height: 12),
+        ReportDownloadButtons(
+            path: '/admin/settlements/export',
+            query: {
+              'from': _range.fromText,
+              'to': _range.toText,
+              if (_account.isNotEmpty) 'accountId': _account,
+              if (_provider.isNotEmpty) 'provider': _provider,
+              if (_source.isNotEmpty) 'source': _source,
+            },
+            fileName: 'SETTLEMENTS'),
         const SizedBox(height: 12),
         if (_loading && p == null)
           const SkeletonRows(rows: 4)
@@ -868,6 +880,11 @@ class _SettlementDetailViewState extends State<SettlementDetailView> {
                 _load();
               }),
         ]),
+        const SizedBox(height: 12),
+        ReportDownloadButtons(
+            path: '/admin/settlements/${widget.id}/items/export',
+            query: {if (_unmatched) 'unmatchedOnly': 'true'},
+            fileName: 'SETTLEMENT'),
         const SizedBox(height: 12),
         if (_loading && it == null)
           const SkeletonRows(rows: 4)

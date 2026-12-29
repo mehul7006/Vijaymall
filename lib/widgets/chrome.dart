@@ -346,10 +346,13 @@ const List<_TabSpec> _adminTabs = [
   _TabSpec('more', 'settings', 'More', 'વધુ', '/admin/more'),
 ];
 
-/// CASHIER sees only what the server lets them call: /admin/orders/** and /pos/**.
+/// CASHIER sees only what the admin ticked for them.
 const List<_TabSpec> _cashierTabs = [
-  _TabSpec('orders', 'cart', 'Orders', 'ઓર્ડર', '/admin/orders'),
   _TabSpec('pos', 'bolt', 'POS till', 'પીઓએસ', '/admin/pos'),
+  _TabSpec('orders', 'cart', 'Orders', 'ઓર્ડર', '/admin/orders'),
+  _TabSpec('inventory', 'box', 'Stock', 'સ્ટોક', '/admin/inventory'),
+  _TabSpec('accounts', 'users', 'Accounts', 'ખાતાં', '/admin/accounts'),
+  _TabSpec('more', 'settings', 'More', 'વધુ', '/admin/more'),
 ];
 
 class _NavBar extends StatelessWidget {
@@ -787,7 +790,7 @@ class AdminNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = StateScope.of(context);
     return _NavBar(
-      tabs: state.adminPagesAllowed ? _adminTabs : _cashierTabs,
+      tabs: state.adminPagesAllowed ? _adminTabs : [for (final t in _cashierTabs) if (state.mayOpen(t.route)) t],
       active: active,
       badgeFor: (key) => key == 'orders' ? state.newOrderCount() : null,
       activeBg: AppColors.navyTint,

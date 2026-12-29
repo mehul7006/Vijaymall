@@ -1029,16 +1029,19 @@ class AdminApi {
   ///
   /// [q] (name or mobile part, at most 100 characters) and [eligibleOnly]
   /// (limit above zero) are applied by the server. Each row carries
-  /// `availablePaise` and `blocked`.
+  /// `availablePaise` and `blocked`. [latestFirst] puts the customer with the
+  /// newest entry first.
   Future<PageDebtorDto> getCreditAccounts({
     bool outstandingOnly = true,
     bool eligibleOnly = false,
+    bool latestFirst = false,
     String? q,
     int page = 0,
     int size = 50,
   }) async {
     final qt = (q ?? '').trim();
     final raw = await _client.get('/admin/credit/accounts', query: {
+      if (latestFirst) 'latestFirst': 'true',
       'outstandingOnly': '$outstandingOnly',
       if (eligibleOnly) 'eligibleOnly': 'true',
       if (qt.isNotEmpty) 'q': qt.length > 100 ? qt.substring(0, 100) : qt,

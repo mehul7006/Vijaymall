@@ -241,7 +241,7 @@ class SectionPalette {
     final r = route.toLowerCase();
     if (!r.startsWith('/admin')) return brand;
     bool has(List<String> k) => k.any(r.contains);
-    if (r.contains('tab=low') || has(['stock-ops', 'stock-lots', 'stock-report'])) {
+    if (r.contains('tab=low') || has(['stock-ops', 'stock-lots', 'stock-report', 'destroyed-stock'])) {
       return stock;
     }
     if (has(['inventory', 'categories', 'units', 'labels', 'gst-master', 'product'])) {

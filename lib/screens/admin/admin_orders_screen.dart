@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../data/api/api_service.dart' show statusToWire;
 import '../../data/ist.dart';
 import '../../data/models.dart';
 import '../../nav/nav.dart';
@@ -17,6 +18,7 @@ import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../state/gu_strings.dart';
+import '../../widgets/report_download.dart';
 
 /// `#/admin/orders` — searchable, status / day / view filterable order list.
 ///
@@ -317,6 +319,16 @@ class _OrdersBodyState extends State<_OrdersBody> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      ReportDownloadButtons(
+                          path: '/admin/orders/export',
+                          query: {
+                            if (view == 'action') 'needsAction': 'true' else if (status.isNotEmpty) 'status': statusToWire(status),
+                            if (_query.trim().isNotEmpty) 'q': _query.trim(),
+                            if (day != null) 'date': day.toIso8601String().substring(0, 10),
+                            if (view == 'new' && day == null) 'from': cutoff.toIso8601String().substring(0, 19),
+                          },
+                          fileName: 'ORDERS'),
                       const SizedBox(height: 12),
                       ResultSummary(
                         summary,

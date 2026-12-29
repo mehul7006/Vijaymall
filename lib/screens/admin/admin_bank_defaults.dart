@@ -24,6 +24,7 @@ class BankSettingKeys {
   BankSettingKeys._();
 
   static const Map<String, List<String>> accountKinds = {
+    'bank.priorityAccountId': ['BANK'],
     'pos.defaultAccount.CASH': ['CASH'],
     'pos.defaultAccount.UPI': ['UPI', 'GATEWAY'],
     'pos.defaultAccount.CARD': ['CARD_TERMINAL', 'GATEWAY'],
@@ -34,6 +35,7 @@ class BankSettingKeys {
 
   /// Every key this module edits.
   static const all = [
+    'bank.priorityAccountId',
     'pos.defaultAccount.CASH',
     'pos.defaultAccount.UPI',
     'pos.defaultAccount.CARD',
@@ -148,6 +150,8 @@ class _BankDefaultsTabState extends State<BankDefaultsTab> {
   bool _loading = true;
   bool _saving = false;
   String? _error;
+  ({int entries, int inPaise, int outPaise, String? priorityAccountId})? _loose;
+  bool _moving = false;
 
   @override
   void initState() {
@@ -162,6 +166,11 @@ class _BankDefaultsTabState extends State<BankDefaultsTab> {
     });
     try {
       final v = await Api.instance.ops.getConfig();
+      try {
+        _loose = await BankStore.instance.api.untagged();
+      } catch (_) {
+        _loose = null; // an older server: the card is left out
+      }
       if (!mounted) return;
       setState(() {
         _items.clear();
@@ -240,6 +249,63 @@ class _BankDefaultsTabState extends State<BankDefaultsTab> {
     if (mounted) setState(() => _saving = false);
   }
 
+  /// Old entries without an account are moved only when the admin says so:
+  /// it changes the past balance of that bank account.
+  Future<void> _moveOld(String bankId, String name) async {
+    final n = _loose!;
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(gt('Move old entries to this account?')),
+        content: Text('$name\n\n'
+            '${n.entries} ${gt('entries')} · ${gt('Money in')} ${bankMoney(n.inPaise)} · ${gt('Money out')} ${bankMoney(n.outPaise)}\n\n'
+            '${gt('They will show in the statement of this account on their own dates, so its past balances change. This cannot be undone.')}'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(gt('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(gt('Move'))),
+        ],
+      ),
+    );
+    if (go != true || !mounted) return;
+    setState(() => _moving = true);
+    try {
+      await BankStore.instance.api.takeUntagged(bankId);
+      showToast(gt('Moved'), 'success');
+      await _load();
+    } catch (e) {
+      showToast(bankError(e), 'error');
+    }
+    if (mounted) setState(() => _moving = false);
+  }
+
+  Widget _priorityCard() {
+    final loose = _loose;
+    final now = BankStore.instance.byId(loose?.priorityAccountId ?? '');
+    return CardPanel(
+      title: gt('Priority bank account'),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const BankInfoLine(
+            'UPI and card money taken without choosing an account is received in this account and shows in its statement.'),
+        const SizedBox(height: 8),
+        _account('bank.priorityAccountId', 'Priority account'),
+        if (now != null) Text('${gt('Money goes to')}: ${now.name}', style: bankStyle(13, FontWeight.w800, AppColors.ink)),
+        if (now != null && loose != null && loose.entries > 0) ...[
+          const SizedBox(height: 10),
+          Text(
+              '${loose.entries} ${gt('old entries have no account')}: ${gt('Money in')} ${bankMoney(loose.inPaise)} · ${gt('Money out')} ${bankMoney(loose.outPaise)}',
+              style: bankStyle(12.5, FontWeight.w600, AppColors.ink2)),
+          const SizedBox(height: 8),
+          AppButton('${gt('Move them to')} ${now.name}',
+              size: BtnSize.sm,
+              variant: BtnVariant.secondary,
+              loading: _moving,
+              disabled: _edits.containsKey('bank.priorityAccountId'),
+              onTap: () => _moveOld(now.id, now.name)),
+        ],
+      ]),
+    );
+  }
+
   Widget _account(String key, String label) => Padding(
         padding: const EdgeInsets.only(bottom: 14),
         child: AccountSettingField(
@@ -293,13 +359,15 @@ class _BankDefaultsTabState extends State<BankDefaultsTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _priorityCard(),
+        const SizedBox(height: 12),
         CardPanel(
           title: gt('Which account gets the money'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const BankInfoLine(
-                  'Used when the till names no account. A saved account that is later switched off is ignored (the line becomes Unassigned), it is not an error.'),
+                  'Used when the till names no account. A saved account that is later switched off is ignored; UPI and card money then goes to the priority bank account.'),
               const SizedBox(height: 8),
               _account('pos.defaultAccount.CASH', 'Cash default'),
               _account('pos.defaultAccount.UPI', 'UPI default'),

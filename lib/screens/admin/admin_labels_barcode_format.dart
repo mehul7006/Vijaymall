@@ -145,10 +145,10 @@ class _BarcodeFormatCardState extends State<BarcodeFormatCard> {
                   child: Text(_error!, style: labelText(12, FontWeight.w700, AppColors.red)),
                 ),
               Wrap(spacing: 8, runSpacing: 8, children: [
-                AppChip(gt('Product barcode (same for every batch)'),
+                AppChip(gt('Short number (13 digits)'),
                     selected: _mode == 'PRODUCT',
                     onTap: () => setState(() => _mode = 'PRODUCT')),
-                AppChip(gt('New barcode per batch'),
+                AppChip(gt('Code with the batch details'),
                     selected: _mode == 'BATCH',
                     onTap: () => setState(() => _mode = 'BATCH')),
               ]),
@@ -174,7 +174,7 @@ class _BarcodeFormatCardState extends State<BarcodeFormatCard> {
               ],
               const SizedBox(height: 6),
               const Hint(
-                  'At the counter a scan checks the new batch codes first, then the product\'s own barcodes, so labels printed before still work. A till that is offline knows only the product barcodes.'),
+                  'Every purchase price has its own barcode either way: scanning it bills that price, also when the till is offline. Labels printed before still work.'),
               const SizedBox(height: 10),
               AppButton(_dirty ? gt('Save barcode setting') : gt('Saved'),
                   size: BtnSize.sm,

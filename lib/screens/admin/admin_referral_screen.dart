@@ -11,6 +11,7 @@ import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/toast.dart';
 import 'admin_labels_common.dart' show labelText;
 
@@ -229,6 +230,8 @@ class _AdminReferralScreenState extends State<AdminReferralScreen> {
                             AppButton(gt('Save'), loading: _saving, onTap: () => _save()),
                           ]),
                         ),
+                        const SizedBox(height: 12),
+                        const ReportDownloadButtons(path: '/admin/referral/export', fileName: 'REFERRALS'),
                         const SizedBox(height: 12),
                         CardPanel(
                           title: gt('Latest referrals'),

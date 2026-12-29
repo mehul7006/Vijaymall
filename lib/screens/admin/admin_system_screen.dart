@@ -20,6 +20,7 @@ import '../../widgets/confirm.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/toast.dart';
 import '../../widgets/version_widgets.dart' show VersionTap;
 import 'admin_bank_defaults.dart' show BankSettingKeys, AccountSettingField;
@@ -99,9 +100,10 @@ class _AdminSystemScreenState extends State<AdminSystemScreen> {
                     children: [
                       for (final e in _tabs.entries)
                         // Configuration: only after 7 taps on the version + master password
-                        if (e.key != 'config' ||
-                            MasterLock.instance.isOpen ||
-                            _tab == 'config')
+                        if ((e.key != 'config' ||
+                                MasterLock.instance.isOpen ||
+                                _tab == 'config') &&
+                            (e.key == 'refunds' || StateScope.of(context).adminPagesAllowed))
                         Padding(
                           padding: const EdgeInsets.only(right: 8),
                           child: ChoiceChip(
@@ -215,6 +217,9 @@ class _RefundsTabState extends State<_RefundsTab> {
               ),
           ],
         ),
+        const SizedBox(height: 10),
+        ReportDownloadButtons(
+            path: '/admin/refunds/export', query: {if (_status.isNotEmpty) 'status': _status}, fileName: 'REFUNDS'),
         const SizedBox(height: 10),
         CardPanel(
           title: 'Refunds sent back to customers',

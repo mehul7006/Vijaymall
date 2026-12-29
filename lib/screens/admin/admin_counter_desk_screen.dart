@@ -839,6 +839,8 @@ class _AnomaliesTabState extends State<_AnomaliesTab> {
       builder: (ctx, d, _) {
         final rows = _items(d);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          const ReportDownloadButtons(path: '/admin/payments/anomalies/export', fileName: 'PAYMENT_PROBLEMS'),
+          const SizedBox(height: 10),
           ResultSummary('${_total(d)} ${gt('payment problems')}'),
           const SizedBox(height: 8),
           CardPanel(

@@ -1,6 +1,45 @@
 /// Gujarati strings added with version 1.2.0: loose goods, roll sizes, dark
 /// bills, the barcode scanner and the Paytm machine (looked up by `gt`).
 const Map<String, String> guV120 = {
+  // item count on the till, compulsory selling price on purchases
+  'Enter the selling price': 'વેચાણ ભાવ લખો',
+  'The price is above the MRP in the shop': 'ભાવ દુકાનના MRP કરતાં વધારે છે',
+  'Enter the new MRP.': 'નવો MRP લખો.',
+  'The new price is saved to the item in Inventory at once. Older stock keeps its own price on its own barcode.':
+      'નવો ભાવ ઇન્વેન્ટરીમાં તરત સેવ થશે. જૂના સ્ટોકનો જૂનો ભાવ તેના પોતાના બારકોડ પર રહેશે.',
+  // one barcode per purchase price
+  'Choose the price to print. Scanning that barcode bills this price.': 'કયા ભાવનું લેબલ છાપવું તે પસંદ કરો. તે બારકોડ સ્કેન કરવાથી આ જ ભાવ લાગશે.',
+  'The price now in Inventory, with the normal barcode of the item': 'ઇન્વેન્ટરીનો હાલનો ભાવ, વસ્તુના સામાન્ય બારકોડ સાથે',
+  'Purchase price': 'ખરીદ ભાવ',
+  'Selling price': 'વેચાણ ભાવ',
+  'entries': 'એન્ટ્રી',
+  'Added': 'ઉમેર્યું',
+  'not known': 'ખબર નથી',
+  'The barcode printed for this lot bills this price at the till. Leave blank to use the product price.':
+      'આ લોટ માટે છાપેલો બારકોડ કાઉન્ટર પર આ ભાવ લગાડશે. ખાલી રાખો તો વસ્તુનો ભાવ લાગશે.',
+  'The selling price and MRP follow the lot that sells next. Not used while "Selling price compulsory on purchases" is on: the latest purchase price then counts.':
+      'વેચાણ ભાવ અને MRP હવે વેચાનારા લોટ પ્રમાણે રહે છે. "ખરીદીમાં વેચાણ ભાવ ફરજિયાત" ચાલુ હોય ત્યારે નહીં: ત્યારે છેલ્લી ખરીદીનો ભાવ ગણાય.',
+  'Short number (13 digits)': 'ટૂંકો નંબર (13 અંક)',
+  'Code with the batch details': 'બેચની વિગતો સાથેનો કોડ',
+  'Every purchase price has its own barcode either way: scanning it bills that price, also when the till is offline. Labels printed before still work.':
+      'બંને રીતે દરેક ખરીદીના ભાવનો પોતાનો બારકોડ છે: સ્કેન કરવાથી તે જ ભાવ લાગે, કાઉન્ટર ઓફલાઇન હોય તો પણ. પહેલા છાપેલા લેબલ ચાલુ રહેશે.',
+  // priority bank account
+  'Priority bank account': 'મુખ્ય બેંક ખાતું',
+  'Priority account': 'મુખ્ય ખાતું',
+  'UPI and card money taken without choosing an account is received in this account and shows in its statement.':
+      'ખાતું પસંદ કર્યા વગર લીધેલા UPI અને કાર્ડના પૈસા આ ખાતામાં જમા થાય અને તેના સ્ટેટમેન્ટમાં દેખાય.',
+  'Money goes to': 'પૈસા અહીં જમા થાય',
+  'old entries have no account': 'જૂની એન્ટ્રીમાં ખાતું નથી',
+  'Move them to': 'અહીં ખસેડો:',
+  'Move old entries to this account?': 'જૂની એન્ટ્રી આ ખાતામાં ખસેડવી છે?',
+  'They will show in the statement of this account on their own dates, so its past balances change. This cannot be undone.':
+      'તે પોતાની તારીખે આ ખાતાના સ્ટેટમેન્ટમાં દેખાશે, તેથી જૂના બેલેન્સ બદલાશે. આ પાછું ફેરવી શકાશે નહીં.',
+  'Move': 'ખસેડો',
+  'Moved': 'ખસેડ્યું',
+  'every sale is a loss. Check the cost per unit and the selling price.': 'દરેક વેચાણમાં ખોટ છે. ખરીદ ભાવ અને વેચાણ ભાવ તપાસો.',
+  'Hide discount, HSN, batch, dates': 'ડિસ્કાઉન્ટ, HSN, બેચ, તારીખ છુપાવો',
+  'Discount, HSN, batch, packed on': 'ડિસ્કાઉન્ટ, HSN, બેચ, પેકિંગ તારીખ',
+  'Discount, HSN, batch, packed on, expiry': 'ડિસ્કાઉન્ટ, HSN, બેચ, પેકિંગ તારીખ, એક્સપાયરી',
   // loose goods
   'Loose item': 'છૂટક વસ્તુ',
   'Loose item – sold by weight (the counter asks for the weight)': 'છૂટક વસ્તુ – વજનથી વેચાય (કાઉન્ટર પર વજન પૂછશે)',

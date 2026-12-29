@@ -12,6 +12,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import 'admin_bank_common.dart';
@@ -122,6 +123,11 @@ class _BankExceptionsTabState extends State<BankExceptionsTab> {
                   small: true, selected: _kind == k, onTap: () => _filter(() => _kind = k)),
             ),
         ]),
+        const SizedBox(height: 12),
+        ReportDownloadButtons(
+            path: '/admin/settlements/exceptions/export',
+            query: {'status': _status, if (_kind.isNotEmpty) 'kind': _kind},
+            fileName: 'SETTLEMENT_PROBLEMS'),
         const SizedBox(height: 12),
         if (_loading && p == null)
           const SkeletonRows(rows: 3)
@@ -333,6 +339,11 @@ class _BankUnsettledTabState extends State<BankUnsettledTab> {
           Text(gt('Overdue only'),
               style: bankStyle(12.5, FontWeight.w700, AppColors.ink2)),
         ]),
+        const SizedBox(height: 12),
+        ReportDownloadButtons(
+            path: '/admin/settlements/unsettled/export',
+            query: {if (_overdueOnly) 'overdueOnly': 'true'},
+            fileName: 'NOT_SETTLED'),
         const SizedBox(height: 12),
         if (_loading && p == null)
           const SkeletonRows(rows: 3)

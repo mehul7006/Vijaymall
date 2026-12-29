@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/api/api_config.dart';
 import '../../data/seed_data.dart' as seed;
+import '../../nav/admin_menu.dart';
 import '../../nav/nav.dart';
 import '../../provider/state_scope.dart';
 import '../../theme/app_colors.dart';
@@ -78,15 +79,20 @@ class _MoreBodyState extends State<_MoreBody> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       CardPanel(
-                        title: gt('Admin shortcuts'),
+                        title: gt(StateScope.of(context).adminPagesAllowed ? 'Admin shortcuts' : 'My pages'),
                         child: _navGrid(
-                          [
+                          !StateScope.of(context).adminPagesAllowed ? [
+                            for (final g in openGroups(adminMenu, StateScope.of(context).mayOpen))
+                              for (final i in g.items) _navRow(i.icon, i.label, i.target),
+                          ] : [
+                            _navRow('star', 'Favourite menu', '/admin/favourites'),
                             _navRow('user', 'My profile', '/admin/profile'),
                             _navRow('cart', 'Orders', '/admin/orders'),
                             _navRow('box', 'Inventory', '/admin/inventory'),
                             _navRow('bolt', 'POS till', '/admin/pos'),
                             _navRow('flame', 'Hot sale', '/admin/hot-sale'),
                             _navRow('bolt', 'Flash sales', '/admin/flash-sales'),
+                            _navRow('users', 'Accounts (customers, suppliers)', '/admin/accounts'),
                             _navRow('box', 'Purchases & suppliers', '/admin/purchases'),
                             _navRow('box', 'Stock lots and expiry', '/admin/stock-lots'),
                             _navRow('clock', 'Expiry report', '/admin/expiry-report'),
@@ -102,6 +108,7 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('store', 'Shop settings',
                                 '/admin/shop-settings'),
                             _navRow('users', 'Staff', '/admin/staff'),
+                            _navRow('users', 'Cashier rights', '/admin/staff-rights'),
                             _navRow('users', 'Customers', '/admin/customers'),
                             _navRow('card', 'Payment methods',
                                 '/admin/payments'),
@@ -133,8 +140,12 @@ class _MoreBodyState extends State<_MoreBody> {
                             _navRow('gift', 'Refer and earn', '/admin/referral'),
                             _navRow(
                                 'filter', 'Stock report', '/admin/stock-report'),
-                            _navRow('box', 'Stock in & count',
+                            _navRow('box', 'Stock in, count, damaged and expired',
                                 '/admin/stock-ops'),
+                            _navRow('trash', 'Remove damaged or expired stock',
+                                '/admin/stock-ops?tab=remove'),
+                            _navRow('filter', 'Destroyed stock report',
+                                '/admin/destroyed-stock'),
                             _navRow('clock', 'Cash drawer shifts',
                                 '/admin/counter?tab=shifts'),
                             _navRow('chart', 'Counter controls',

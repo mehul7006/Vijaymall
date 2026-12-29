@@ -37,7 +37,7 @@ class WelcomeScreen extends StatelessWidget {
     final s = StateScope.read(context);
     if (!(s.signedIn || s.backendMode)) return '/signin';
     if (s.isBackendAdmin) return '/admin';
-    if (s.isBackendStaff) return '/admin/orders';
+    if (s.isBackendStaff) return s.staffHome;
     return '/home';
   }
 

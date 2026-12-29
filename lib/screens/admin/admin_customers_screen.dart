@@ -14,6 +14,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import '../../state/gu_strings.dart';
@@ -159,6 +160,11 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
                         const SizedBox(height: 8),
                         AppLink(gt('Clear search'), onTap: _clearSearch),
                       ],
+                      const SizedBox(height: 12),
+                      ReportDownloadButtons(
+                          path: '/admin/customers/export',
+                          query: {if (_applied.isNotEmpty) 'q': _applied},
+                          fileName: 'CUSTOMERS'),
                       const SizedBox(height: 12),
                       if (_rows.isNotEmpty || _total > 0) ...[
                         KpiGrid([
@@ -698,6 +704,8 @@ class _CustomerDetailState extends State<_CustomerDetail> {
         const SizedBox(height: 10),
         AppButton('Apply coins',
             block: true, loading: _busy, onTap: _busy ? null : _adjustCoins),
+        const SizedBox(height: 14),
+        ReportDownloadButtons(path: '/admin/customers/${widget.id}/export', fileName: 'CUSTOMER_HISTORY'),
         _histHead('Orders'),
         if (!_ordersLoaded)
           const SkeletonRows(rows: 2)

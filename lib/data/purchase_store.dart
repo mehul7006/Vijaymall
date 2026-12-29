@@ -54,8 +54,6 @@ class PurchaseStore extends ChangeNotifier {
   final Map<String, PackInfo> _packs = {};
   final Set<String> _loading = {};
 
-  String? _shopState;
-  String? _defaultMode;
   PayablesDto? payables;
 
   /// Duplicate-invoice warnings of a just-saved purchase, shown once on its
@@ -101,12 +99,6 @@ class PurchaseStore extends ChangeNotifier {
     await Future.wait([for (var i = 0; i < 4; i++) worker()]);
     notifyListeners();
   }
-
-  Future<String> shopStateCode() async =>
-      _shopState ??= await api.shopStateCode().catchError((_) => '24');
-
-  Future<String> defaultGstMode() async =>
-      _defaultMode ??= await api.defaultGstMode().catchError((_) => 'REGULAR');
 
   Future<PayablesDto?> loadPayables() async {
     try {

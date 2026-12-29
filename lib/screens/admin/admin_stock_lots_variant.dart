@@ -256,7 +256,7 @@ class _LotsVariantTabState extends State<LotsVariantTab> {
               children: [
                 _switchRow(
                   'Lot priced',
-                  'The selling price and MRP follow the lot that sells next.',
+                  'The selling price and MRP follow the lot that sells next. Not used while "Selling price compulsory on purchases" is on: the latest purchase price then counts.',
                   _lotPriced,
                   (v) => setState(() => _lotPriced = v),
                   ApiException.fieldError(_setFields, ['lotPriced']),

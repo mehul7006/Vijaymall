@@ -287,6 +287,9 @@ class OrderItemDto {
   String? productId;
   int qty;
 
+  /// A till line scanned from a batch or lot label (parked bills keep it).
+  String? batchCode;
+
   /// This line's share of the order's coupon discount (0 outside the
   /// coupon's categories). Older orders have no field and read as 0.
   int couponDiscountPaise;
@@ -304,6 +307,7 @@ class OrderItemDto {
   String? imageUrl;
 
   OrderItemDto({
+    this.batchCode,
     this.imageUrl,
     this.productId,
     this.qty = 0,
@@ -317,6 +321,7 @@ class OrderItemDto {
 
   OrderItemDto.fromJson(Map<String, dynamic> j)
       : productId = j['productId']?.toString(),
+        batchCode = j['batchCode']?.toString(),
         name = j['name']?.toString(),
         nameGu = j['nameGu']?.toString(),
         unitLabel = j['unitLabel']?.toString(),
@@ -1486,6 +1491,12 @@ class CreditAccountDto {
   int limitPaise;
   int availablePaise;
 
+  /// Money of the customer the shop holds; the till uses it on the next bill.
+  int advancePaise;
+
+  /// What the customer owes, never below zero.
+  int get owesPaise => balancePaise < 0 ? 0 : balancePaise;
+
   /// `blocked`: the customer may not buy on credit at all (`CUSTOMER_BLOCKED`).
   bool blocked;
 
@@ -1496,6 +1507,7 @@ class CreditAccountDto {
     this.balancePaise = 0,
     this.limitPaise = 0,
     this.availablePaise = 0,
+    this.advancePaise = 0,
     this.blocked = false,
   });
 
@@ -1506,6 +1518,7 @@ class CreditAccountDto {
         balancePaise = (j['balancePaise'] as num?)?.toInt() ?? 0,
         limitPaise = (j['limitPaise'] as num?)?.toInt() ?? 0,
         availablePaise = (j['availablePaise'] as num?)?.toInt() ?? 0,
+        advancePaise = (j['advancePaise'] as num?)?.toInt() ?? 0,
         blocked = j['blocked'] as bool? ?? false;
 }
 
@@ -1586,6 +1599,10 @@ class PosProductDto {
   bool earnsCoins;
   List<String> barcodes;
 
+  /// Barcodes printed for single purchases of this item, each with its own
+  /// selling price.
+  List<LotCodeDto> lotCodes;
+
   /// Pack/variant detail the till needs to tell two rows of the same product
   /// apart. The backend sends all five (see `PosViews.PosProduct`), and
   /// [displayName] is its own composed label — `Name (Variant, 500 g)` — which
@@ -1615,6 +1632,7 @@ class PosProductDto {
     this.coinRedeemable = true,
     this.earnsCoins = true,
     this.barcodes = const [],
+    this.lotCodes = const [],
     this.variantName,
     this.packSize,
     this.unit,
@@ -1646,8 +1664,19 @@ class PosProductDto {
         lot = j['lot'] is Map
             ? LotInfoDto.fromJson(Map<String, dynamic>.from(j['lot'] as Map))
             : null,
+        lotCodes = [
+          for (final e in (j['lotCodes'] as List? ?? const []))
+            if (e is Map)
+              (
+                code: '${e['code'] ?? ''}',
+                batchNo: '${e['batchNo'] ?? ''}',
+                pricePaise: (e['pricePaise'] as num?)?.toInt() ?? 0,
+              ),
+        ],
         barcodes = (j['barcodes'] as List? ?? []).map((e) => e.toString()).toList();
 }
+
+typedef LotCodeDto = ({String code, String batchNo, int pricePaise});
 
 class PagePosProductDto {
   List<PosProductDto> items;
@@ -1810,7 +1839,13 @@ class PosCartDto {
         percent = (j['percent'] as num?)?.toInt();
 
   Map<String, dynamic> toJson() => {
-        'items': items.map((e) => {'productId': e.productId, 'qty': e.qty}).toList(),
+        'items': items
+            .map((e) => {
+                  'productId': e.productId,
+                  'qty': e.qty,
+                  if (e.batchCode != null) 'batchCode': e.batchCode,
+                })
+            .toList(),
         if (customerMobile != null && customerMobile!.isNotEmpty)
           'customerMobile': customerMobile,
         if (couponCode != null && couponCode!.isNotEmpty) 'couponCode': couponCode,
@@ -2121,7 +2156,7 @@ class PosScanDto {
   int linePaise;
   LotInfoDto? lot;
 
-  /// Set when a batch label of a lot-priced item was scanned: the line is
+  /// Set when the label of one batch or purchase was scanned: the line is
   /// billed at this batch's own price and taken from this batch.
   String? batchCode;
   String? batchNo;

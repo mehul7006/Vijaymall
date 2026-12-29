@@ -7,6 +7,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vijay_super_mall/data/shortcuts.dart';
+import 'package:vijay_super_mall/data/api/system_api.dart' show hiddenSettingsRoute;
+import 'package:vijay_super_mall/data/staff_rights.dart';
+import 'package:vijay_super_mall/nav/admin_menu.dart';
+import 'package:vijay_super_mall/nav/staff_pages.dart';
 import 'package:vijay_super_mall/data/bill_doc.dart';
 import 'package:vijay_super_mall/data/bill_logo.dart';
 import 'package:vijay_super_mall/data/loose_item.dart';
@@ -78,6 +82,42 @@ void main() {
       expect(looksLoose('Loose Powder', 'cosmetics'), false);
       expect(looksLoose('Looser tie', 'grocery'), false);
     });
+  });
+
+  test('item count of a bill', () {
+    // two loose packs of one item are two items, however much they weigh
+    expect(billCount([(qty: 500, weighed: true), (qty: 200, weighed: true)]), 2);
+    expect(billCount([(qty: 100000, weighed: true)]), 1);
+    expect(billCount([(qty: 2, weighed: false)]), 2);
+    expect(billCount([(qty: 3, weighed: false), (qty: 1250, weighed: true), (qty: 4, weighed: false)]), 8);
+    expect(billCount([]), 0);
+  });
+
+  test('every page and quick form has a shortcut key, and cashier pages have a known right', () {
+    final rights = {for (final g in staffRightGroups) for (final r in g.$2) r.$1};
+    for (final g in menuFor((_) => true)) {
+      for (final i in g.items) {
+        if (i.target != hiddenSettingsRoute) {
+          expect(ShopKeys.instance.keyOfRoute(i.target), isNotEmpty, reason: i.target);
+        }
+        expect(RegExp(r'^/admin[A-Za-z0-9/_?=&-]{0,90}$').hasMatch(i.target), isTrue, reason: i.target);
+        final need = rightForRoute(i.target);
+        if (need != null && need.isNotEmpty) expect(rights, contains(need), reason: i.target);
+      }
+    }
+    for (final a in [...quickKeys, ...pageKeys]) {
+      expect(menuItemOf(a.route!), isNotNull, reason: a.id);
+    }
+    expect(rightForRoute(payMoneyRoute), 'PAY_MONEY');
+    for (final adminOnly in ['/admin', '/admin/staff-rights', '/admin/shop-settings', '/admin/system?tab=config', '/admin/shortcuts', '/admin/counter?tab=audit', '/admin/payments']) {
+      expect(rightForRoute(adminOnly), isNull, reason: adminOnly);
+    }
+    // the same names as the server
+    final java = File('E:/vijay mall/Vijay-super-mall/backend/src/main/java/com/vijay/mall/common/security/StaffRight.java');
+    if (java.existsSync()) {
+      final names = RegExp(r'^  ([A-Z_]+)\("', multiLine: true).allMatches(java.readAsStringSync()).map((m) => m.group(1)).toSet();
+      expect(rights, names);
+    }
   });
 
   test('shortcut keys', () {

@@ -4,6 +4,7 @@ import 'api/api_exception.dart';
 import 'api/api_service.dart';
 import 'api/bank_api.dart';
 import 'api/bank_dto.dart';
+import 'api/party_api.dart';
 
 /// Shared state of the bank module: the API handle, the money accounts used
 /// by dropdowns and the OPEN-exception count (badge).
@@ -36,8 +37,16 @@ class BankStore extends ChangeNotifier {
       accounts = all;
       accountsLoaded = true;
       notifyListeners();
-    } on ApiException {
-      // keep the previous list; the screen shows its own error
+    } on ApiException catch (e) {
+      if (e.statusCode == 403) {
+        // counter staff may not see balances: only names to choose from
+        try {
+          accounts = (await PartyApi.instance.setup()).accounts;
+          accountsLoaded = true;
+          notifyListeners();
+        } catch (_) {}
+      }
+      // else keep the previous list; the screen shows its own error
     } finally {
       _loadingAccounts = false;
     }

@@ -35,6 +35,7 @@ import '../../widgets/panels.dart';
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
 import '../../state/gu_strings.dart';
+import 'admin_accounts_forms.dart' show balanceText, showPartyForm, standingColor, standingHelp;
 import 'pos_extras.dart';
 import 'pos_offline_ui.dart';
 import 'pos_shortcuts.dart';
@@ -239,8 +240,13 @@ class _PosBodyState extends State<_PosBody> {
     final mode = _payMode;
     // the price must be of exactly what is on the bill now
     await _quote(state);
+    await _accountReady(state);
     if (!mounted || _payMode != mode || _busy || _machineBusy()) return;
-    if (state.posBill == null || _outstanding(state.posBill) <= 0) return;
+    if (state.posBill == null) return;
+    if (_outstanding(state.posBill) <= 0) {
+      if (_advanceUsed(state.posBill) > 0) await _charge(state);
+      return;
+    }
     if (_capToStock(state).isNotEmpty) {
       setState(() {});
       unawaited(_quote(state));
@@ -269,7 +275,7 @@ class _PosBodyState extends State<_PosBody> {
   bool _onKey(String combo) {
     if (!mounted) return false;
     final a = ShopKeys.instance.actionOf(combo);
-    if (a == null) return false;
+    if (a == null || a.id.startsWith('app.')) return false;
     final free = ModalRoute.of(context)?.isCurrent ?? true;
     if (a.route != null) {
       if (!free) return true; // a window is open: finish that first
@@ -664,13 +670,27 @@ class _PosBodyState extends State<_PosBody> {
     return '$name${gt('Only $stock$unit in stock')}';
   }
 
+  /// What line [index] may hold of [stock]: less what the other lines of the
+  /// same product already take (packs weighed apart, other batches).
+  int? _leftFor(int index, int? stock) {
+    if (stock == null) return null;
+    final id = _items[index]['productId'];
+    var left = stock;
+    for (var i = 0; i < _items.length; i++) {
+      if (i != index && _items[i]['productId'] == id) {
+        left -= (_items[i]['qty'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return left < 0 ? 0 : left;
+  }
+
   /// Trims every ticket line to what is on the shelf. Returns one message per
   /// line that had to be cut (empty when nothing changed).
   List<String> _capToStock(AppState state) {
     final msgs = <String>[];
     for (var i = _items.length - 1; i >= 0; i--) {
       final id = '${_items[i]['productId']}';
-      final stock = _stockOf(state, id);
+      final stock = _leftFor(i, _stockOf(state, id));
       final qty = (_items[i]['qty'] as num?)?.toInt() ?? 0;
       if (stock == null || qty <= stock) continue;
       final p = _known[id] ??
@@ -706,9 +726,12 @@ class _PosBodyState extends State<_PosBody> {
         ? 1000000000
         : (p.qtyOnHand < 0 ? 0 : p.qtyOnHand);
     // A scanned batch label keeps a line of its own (billed at that batch's
-    // price); stock is counted over every line of the product.
-    final idx = _items.indexWhere(
-        (it) => it['productId'] == id && it['batchCode'] == batchCode);
+    // price), and so does every weighed pack; stock is counted over every
+    // line of the product.
+    final idx = p.soldBy == 'WEIGHT'
+        ? -1
+        : _items.indexWhere(
+            (it) => it['productId'] == id && it['batchCode'] == batchCode);
     final have = idx >= 0 ? (_items[idx]['qty'] as int) : 0;
     final all = _items
         .where((it) => it['productId'] == id)
@@ -823,11 +846,12 @@ class _PosBodyState extends State<_PosBody> {
       final fresh = await _liveStock(state, p);
       if (!mounted || index >= _items.length || '${_items[index]['productId']}' != id) return;
       if (fresh != null) {
-        final onHand = fresh < 0 ? 0 : fresh;
-        _known[id]?.qtyOnHand = onHand;
+        final shelf = fresh < 0 ? 0 : fresh;
+        _known[id]?.qtyOnHand = shelf;
         for (final sp in state.posProducts) {
-          if (sp.productId == id) sp.qtyOnHand = onHand;
+          if (sp.productId == id) sp.qtyOnHand = shelf;
         }
+        final onHand = _leftFor(index, shelf)!;
         if (v > onHand) {
           final unit = weighed ? ' g' : ' ${gt('units')}';
           showToast(
@@ -869,7 +893,7 @@ class _PosBodyState extends State<_PosBody> {
   void _setQty(AppState state, int index, int qty) {
     if (_blockedByMachine()) return;
     final id = '${_items[index]['productId']}';
-    final stock = _stockOf(state, id);
+    final stock = _leftFor(index, _stockOf(state, id));
     if (stock != null && qty > stock) {
       final p = _known[id] ??
           state.posProducts.where((x) => x.productId == id).firstOrNull;
@@ -963,6 +987,9 @@ class _PosBodyState extends State<_PosBody> {
       return;
     }
     _localQuote = null;
+    if (_mobileOrNull != null && _credMobile != _mobileOrNull) {
+      unawaited(_refreshCredit(state));
+    }
     await state.posQuote(
       List.of(_items),
       mobile: _mobileOrNull,
@@ -996,7 +1023,9 @@ class _PosBodyState extends State<_PosBody> {
       final ls = PosOffline.instance.scanLocal(q);
       if (ls.product != null && !ls.askWeight) {
         _search.clear();
-        await _add(state, ls.product!, qty: ls.qty);
+        final lot = ls.lot;
+        if (lot != null) _batches[lot.code] = (lot.batchNo, lot.pricePaise);
+        await _add(state, ls.product!, qty: ls.qty, batchCode: lot?.code);
         _announceAdded(ls.product!, ls.qty);
         return;
       }
@@ -1059,7 +1088,7 @@ class _PosBodyState extends State<_PosBody> {
   String _kg(int grams) {
     if (grams < 1000) return '$grams g';
     final kg = grams / 1000;
-    return '${kg.toStringAsFixed(kg == kg.roundToDouble() ? 0 : 3).replaceFirst(RegExp(r'0+$'), '')} kg';
+    return '${kg.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '')} kg';
   }
 
   /// `+2 x 1 kg` style: the quantity with the pack size / unit, a weighed
@@ -1205,7 +1234,7 @@ class _PosBodyState extends State<_PosBody> {
         Text('$who - $m', style: body.copyWith(color: AppColors.ink)),
         const SizedBox(height: 4),
         Text(
-            '${gt('Limit')} ${_rs(acc.limitPaise)}  ·  ${gt('Owes')} ${_rs(acc.balancePaise)}'
+            '${gt('Limit')} ${_rs(acc.limitPaise)}  ·  ${gt('Owes')} ${_rs(acc.owesPaise)}'
             '  ·  ${gt('Available')} ${_rs(acc.availablePaise)}',
             style: body.copyWith(color: AppColors.green)),
       ]);
@@ -1327,13 +1356,44 @@ class _PosBodyState extends State<_PosBody> {
   // Charge → receipt
   // -------------------------------------------------------------------------
 
-  /// What the payment lines have not covered yet, in paise.
+  /// The customer's advance this bill uses by itself: never more than the
+  /// bill, less what is already taken another way. Nothing while offline (the
+  /// server holds the account).
+  int _advanceUsed(PosBillViewDto? bill) {
+    final have = _credAcc?.advancePaise ?? 0;
+    if (bill == null || have <= 0 || PosOffline.instance.offline) return 0;
+    if (_credMobile == null || _credMobile != _mobileOrNull) return 0;
+    var left = bill.totalPaise - _splitPaise;
+    // money already on its way through the card machine
+    final ms = _machine?.session;
+    if (ms != null &&
+        (ms.open || ms.paid) &&
+        ms.posSaleId == null &&
+        !_splits.any((l) => l['terminalPaymentId'] == ms.id)) {
+      left -= ms.amountPaise;
+    }
+    if (left <= 0) return 0;
+    return have < left ? have : left;
+  }
+
+  int get _splitPaise =>
+      _splits.fold(0, (t, l) => t + ((l['amountPaise'] as num?)?.toInt() ?? 0));
+
+  /// Waits until the account of the typed mobile is known, so its advance is
+  /// on the bill before money is asked for.
+  Future<void> _accountReady(AppState state) async {
+    final m = _mobileOrNull;
+    if (m == null || PosOffline.instance.offline) return;
+    if (_credMobile != m) return _refreshCredit(state);
+    for (var i = 0; i < 50 && mounted && _credBusy; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  /// What the advance and the payment lines have not covered yet, in paise.
   int _outstanding(PosBillViewDto? bill) {
     if (bill == null) return 0;
-    var left = bill.totalPaise;
-    for (final l in _splits) {
-      left -= (l['amountPaise'] as num?)?.toInt() ?? 0;
-    }
+    final left = bill.totalPaise - _splitPaise - _advanceUsed(bill);
     return left < 0 ? 0 : left;
   }
 
@@ -1446,6 +1506,13 @@ class _PosBodyState extends State<_PosBody> {
       showToast('Pricing the ticket — try again in a moment', 'error');
       return;
     }
+    final shown = _outstanding(bill);
+    await _accountReady(state);
+    if (!mounted || _busy) return;
+    if (_outstanding(bill) != shown) {
+      showToast(gt('The customer’s advance is now on the bill. Check the amount and press Charge again.'), 'error');
+      return;
+    }
     // Never ring up more than the shelf holds: trim the ticket and make the
     // cashier look at it again before charging.
     final capped = _capToStock(state);
@@ -1466,12 +1533,22 @@ class _PosBodyState extends State<_PosBody> {
       await _takeOnMachine(state);
       return;
     }
-    final (line, err) = _lineFromForm(_outstanding(bill));
-    if (line == null) {
-      showToast(err!, 'error');
-      return;
+    final advance = _advanceUsed(bill);
+    Map<String, dynamic>? line;
+    // the advance may pay the whole bill: then nothing else is taken
+    if (_outstanding(bill) > 0 || advance == 0) {
+      final (l, err) = _lineFromForm(_outstanding(bill));
+      if (l == null) {
+        showToast(err!, 'error');
+        return;
+      }
+      line = l;
     }
-    final payments = <Map<String, dynamic>>[..._splits, line];
+    final payments = <Map<String, dynamic>>[
+      ..._splits,
+      if (line != null) line,
+      if (advance > 0) {'mode': 'ADVANCE', 'amountPaise': advance},
+    ];
     final ms = _machine?.session;
     if (ms != null &&
         ms.paid &&
@@ -1638,6 +1715,7 @@ class _PosBodyState extends State<_PosBody> {
       if (state.posLastErrorCode == 'DISCOUNT_NEEDS_APPROVAL') {
         setState(() => _needPin = true);
       }
+      if (state.posLastErrorCode == 'ADVANCE_EXCEEDS_AVAILABLE') unawaited(_refreshCredit(state));
       // The backend's own 400 text (a split that does not add up, an unknown
       // mode, a credit rule) is the most useful thing to put on screen.
       showToast(
@@ -1907,6 +1985,7 @@ class _PosBodyState extends State<_PosBody> {
         items: _items
             .map((e) => OrderItemDto(
                   productId: e['productId']?.toString(),
+                  batchCode: e['batchCode']?.toString(),
                   qty: (e['qty'] as num?)?.toInt() ?? 1,
                 ))
             .toList(),
@@ -2079,6 +2158,7 @@ class _PosBodyState extends State<_PosBody> {
                             .map((e) => <String, dynamic>{
                                   'productId': e.productId,
                                   'qty': e.qty,
+                                  if (e.batchCode != null) 'batchCode': e.batchCode,
                                 })
                             .where((e) => e['productId'] != null));
                       _mobile.text = cart.customerMobile ?? '';
@@ -2358,6 +2438,7 @@ class _PosBodyState extends State<_PosBody> {
 
   String _modeLabel(String code) {
     final c = code.toUpperCase();
+    if (c == 'ADVANCE') return gt('Advance');
     if (c == 'CREDIT') return 'Credit (udhar)';
     if (c.contains('UPI')) return 'UPI';
     if (c.contains('COD') || c.contains('CASH')) return 'Cash';
@@ -2892,6 +2973,7 @@ class _PosBodyState extends State<_PosBody> {
             ),
             child: Column(
               children: [
+                if (!empty) _totalRow(gt('Total items'), _itemsText(state), bold: true),
                 _totalRow(
                     gt('Subtotal'),
                     bill != null
@@ -2919,6 +3001,12 @@ class _PosBodyState extends State<_PosBody> {
                 if (bill != null && bill.roundOffPaise != 0)
                   _totalRow(gt('Round-off'),
                       '${bill.roundOffPaise < 0 ? '−' : '+'} ${_rs(bill.roundOffPaise.abs())}'),
+                if (bill != null && _advanceUsed(bill) > 0) ...[
+                  _totalRow(gt('Bill amount'), _rs(bill.totalPaise), bold: true),
+                  _totalRow(gt('Advance used'), '− ${_rs(_advanceUsed(bill))}'),
+                  _totalRow(gt('Remaining advance'),
+                      _rs((_credAcc?.advancePaise ?? 0) - _advanceUsed(bill))),
+                ],
                 if (_splits.isNotEmpty && bill != null)
                   _totalRow(gt('Still due'), _rs(due)),
                 if (bill != null && bill.warnings.isNotEmpty)
@@ -2944,7 +3032,7 @@ class _PosBodyState extends State<_PosBody> {
                     crossAxisAlignment: CrossAxisAlignment.baseline,
                     textBaseline: TextBaseline.alphabetic,
                     children: [
-                      Text(gt('To pay'),
+                      Text(_advanceUsed(bill) > 0 ? gt('Balance payable') : gt('To pay'),
                           style: const TextStyle(
                               fontFamily: AppTheme.uiFont,
                               fontSize: 18,
@@ -2955,7 +3043,7 @@ class _PosBodyState extends State<_PosBody> {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                              bill != null ? _rs(bill.totalPaise) : (empty ? _rs(0) : '…'),
+                              bill != null ? _rs(bill.totalPaise - _advanceUsed(bill)) : (empty ? _rs(0) : '…'),
                               style: const TextStyle(
                                   fontFamily: AppTheme.uiFont,
                       fontWeight: FontWeight.w800,
@@ -3129,6 +3217,11 @@ class _PosBodyState extends State<_PosBody> {
         Text((acc.name ?? '').trim().isEmpty ? m : acc.name!.trim(),
             style: body.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: 2),
+        Text('${balanceText(acc.balancePaise)}${acc.balancePaise == 0 ? '' : ' (${standingHelp(acc.balancePaise)})'}',
+            style: body.copyWith(fontWeight: FontWeight.w700, color: standingColor(acc.balancePaise))),
+        if (acc.advancePaise > 0)
+          Text('${gt('Advance')} ${_rs(acc.advancePaise)}: ${gt('used on this bill by itself')}',
+              style: body.copyWith(fontSize: 13)),
         Text(
             '${coins == null ? '' : '$coins ${gt('coins')} · '}$credit',
             style: body.copyWith(fontSize: 13)),
@@ -3137,12 +3230,38 @@ class _PosBodyState extends State<_PosBody> {
     if (_credStatus == 404) {
       return Padding(
         padding: const EdgeInsets.only(top: 8),
-        child: Text(gt('New customer. They will earn coins on this bill.'),
-            style: const TextStyle(
-                fontFamily: AppTheme.uiFont,
-                fontSize: 14,
-                color: AppColors.ink2)),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(gt('New customer. They will earn coins on this bill.'),
+                style: const TextStyle(
+                    fontFamily: AppTheme.uiFont,
+                    fontSize: 14,
+                    color: AppColors.ink2)),
+            AppButton(gt('Open account'),
+                size: BtnSize.xs,
+                variant: BtnVariant.secondary, onTap: () async {
+              final p = await showPartyForm(context, type: 'CUSTOMER', mobile: m);
+              if (p == null || !mounted) return;
+              showToast(gt('Account opened'));
+              if (p.mobile.isNotEmpty) _mobile.text = p.mobile;
+              await _refreshCredit(state);
+            }),
+          ],
+        ),
       );
+    }
+    if (_credErr != null) {
+      return box(AppColors.redTint, [
+        Text(_credErr!, style: body.copyWith(fontSize: 13, color: AppColors.red)),
+        const SizedBox(height: 6),
+        AppButton(gt('Try again'),
+            size: BtnSize.xs,
+            variant: BtnVariant.secondary,
+            onTap: () => unawaited(_refreshCredit(state))),
+      ]);
     }
     return const SizedBox.shrink();
   }
@@ -3463,6 +3582,7 @@ class _PosBodyState extends State<_PosBody> {
                 items: _items
                     .map((e) => OrderItemDto(
                         productId: e['productId']?.toString(),
+                        batchCode: e['batchCode']?.toString(),
                         qty: (e['qty'] as num?)?.toInt() ?? 1))
                     .toList(),
                 customerMobile: _mobileOrNull,
@@ -3522,9 +3642,15 @@ class _PosBodyState extends State<_PosBody> {
     try {
       // the price must be of exactly what is on the bill now
       await _quote(state);
+      await _accountReady(state);
       if (!mounted || _busy || normalizePayMode(_payMode) != 'CASH') return;
       final bill = state.posBill;
-      if (bill == null || _outstanding(bill) <= 0) return;
+      if (bill == null) return;
+      if (_outstanding(bill) <= 0) {
+        // the advance pays it all: no cash to count
+        if (_advanceUsed(bill) > 0) await _charge(state);
+        return;
+      }
       final given = await _askCash(_cashDue(bill));
       _cashCtx = null;
       _cashDone = null;
@@ -3807,6 +3933,7 @@ class _PosBodyState extends State<_PosBody> {
     String mode = (sale.paymentType ?? '').toUpperCase();
     mode = switch (mode) {
       'CREDIT' => gt('Udhar (credit)'),
+      'ADVANCE' => gt('Paid from advance'),
       'CASH' => gt('Cash'),
       'CARD' => gt('Card'),
       'SPLIT' || 'HYBRID' => gt('Split payment'),
@@ -3925,10 +4052,16 @@ class _PosBodyState extends State<_PosBody> {
     // One basket row can come back as SEVERAL bill lines (a lot price change
     // or a flash sale splits it into price runs): group them by product,
     // and by batch label for a line scanned from one.
-    final runs = state.posBill?.lines
+    // Weighed packs are never split or merged: the n-th pack of a product is
+    // its n-th bill line.
+    var runs = state.posBill?.lines
             .where((l) => l.productId == id && l.batchCode == batchCode)
             .toList() ??
         const <BillLineDto>[];
+    if (_isWeighed(state, id)) {
+      final n = _items.take(i).where((x) => x['productId'] == id && x['batchCode'] == it['batchCode']).length;
+      runs = n < runs.length ? [runs[n]] : const [];
+    }
     final billLine = runs.isEmpty ? null : runs.first;
     PosProductDto? known = _known[id];
     for (final p in state.posProducts) {
@@ -3938,6 +4071,7 @@ class _PosBodyState extends State<_PosBody> {
       }
     }
     final stock = _stockOf(state, id);
+    final left = _leftFor(i, stock);
     final name = billLine?.name ?? (known == null ? 'Item' : _label(known));
     final net =
         runs.isEmpty ? null : runs.fold<int>(0, (t, l) => t + l.netPaise);
@@ -4026,7 +4160,7 @@ class _PosBodyState extends State<_PosBody> {
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: AppColors.goldInk)),
-                if (stock != null && qty >= stock)
+                if (stock != null && left != null && qty >= left)
                   Text(
                     stock <= 0
                         ? gt('Out of stock')
@@ -4070,6 +4204,15 @@ class _PosBodyState extends State<_PosBody> {
       ),
     );
   }
+
+  /// One number: every piece, and every weighed pack once.
+  String _itemsText(AppState state) => '${billCount([
+        for (final it in _items)
+          (qty: (it['qty'] as num?)?.toInt() ?? 1, weighed: _isWeighed(state, '${it['productId']}')),
+      ])}';
+
+  bool _isWeighed(AppState state, String id) =>
+      (_known[id] ?? state.posProducts.where((p) => p.productId == id).firstOrNull)?.soldBy == 'WEIGHT';
 
   Widget _totalRow(String label, String value, {bool bold = false}) {
     return Padding(

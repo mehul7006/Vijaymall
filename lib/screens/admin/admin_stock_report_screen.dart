@@ -29,6 +29,53 @@ import '../../state/gu_strings.dart';
 /// Mirrors the prototype's `views['admin-stock-report']` + `sheets['stock-item']`:
 /// day chips, stock-in/sold/on-shelf stats, per-item movement table, show-all
 /// toggle, and a per-item receipt/sold/shelf drill-down sheet.
+/// Where a stock reduction went.
+enum _Out { sold, destroyed, supplier, other }
+
+_Out _outOf(String reason) => switch (reason) {
+      '' || 'POS_SALE' || 'ORDER' => _Out.sold,
+      'STOCK_REMOVED' || 'EXPIRY_WRITE_OFF' => _Out.destroyed,
+      'PURCHASE_RETURN' => _Out.supplier,
+      _ => _Out.other,
+    };
+
+const _outLabels = {
+  _Out.sold: 'Sold',
+  _Out.destroyed: 'Destroyed',
+  _Out.supplier: 'Returned to supplier',
+  _Out.other: 'Count / correction',
+};
+
+String _reasonText(String r) => gt(switch (r) {
+      'PURCHASE' => 'Purchase',
+      'PURCHASE_RETURN' => 'Returned to supplier',
+      'POS_SALE' => 'Counter sale',
+      'POS_RETURN' => 'Counter return',
+      'ORDER' => 'Online order',
+      'ORDER_RETURN' => 'Online return',
+      'CANCEL' => 'Order cancelled',
+      'RESTOCK' => 'Stock added',
+      'ADJUST' => 'Stock correction',
+      'STOCK_TAKE' => 'Stock count',
+      'STOCK_REMOVED' => 'Destroyed / removed',
+      'EXPIRY_WRITE_OFF' => 'Whole batch written off',
+      _ => r,
+    });
+
+/// Units that left the shelf, by where they went.
+class _Outs {
+  final _q = <_Out, int>{};
+  int operator [](_Out o) => _q[o] ?? 0;
+  void add(_Out o, int n) => _q[o] = this[o] + n;
+  int get total => _q.values.fold(0, (a, b) => a + b);
+
+  /// `Destroyed −3 · Returned to supplier −2`: everything but the sold units.
+  String get notSold => [
+        for (final o in _Out.values.skip(1))
+          if (this[o] > 0) '${gt(_outLabels[o]!)} −${this[o]}',
+      ].join(' · ');
+}
+
 class AdminStockReportScreen extends StatefulWidget {
   const AdminStockReportScreen({super.key});
 
@@ -37,6 +84,15 @@ class AdminStockReportScreen extends StatefulWidget {
 }
 
 class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // show what was sold or removed since the app was opened
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) StateScope.read(context).loadStockMovements();
+    });
+  }
+
   /// Selected report day (YYYY-MM-DD). Defaults to today.
   String _day = localDayKey(istNow());
 
@@ -98,9 +154,9 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
       '"${v.replaceAll('"', '""')}"';
 
   void _exportCsv(_StockDayData data) {
-    final b = StringBuffer('Item,In,Sold,Net,On shelf\r\n');
+    final b = StringBuffer('Item,In,Sold,Destroyed,Returned to supplier,Count / correction,Net,On shelf\r\n');
     for (final r in data.rows) {
-      b.write('${_csv(r.name)},${r.inQty},${r.soldQty},${r.inQty - r.soldQty},${r.shelf}\r\n');
+      b.write('${_csv(r.name)},${r.inQty},${r.outs[_Out.sold]},${r.outs[_Out.destroyed]},${r.outs[_Out.supplier]},${r.outs[_Out.other]},${r.inQty - r.outs.total},${r.shelf}\r\n');
     }
     final ok = downloadBytes(
         utf8.encode(b.toString()), 'stock-movement-$_day.csv', 'text/csv');
@@ -162,6 +218,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
         qty: sm.delta, // signed: >0 stock in, <0 sold
         at: at,
         note: _movementNote(sm),
+        reason: (sm.reason ?? '').trim(),
       ));
     }
     return out;
@@ -171,7 +228,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
   /// `VSM-1001` the customer sees. Manual adjustments carry no ref, so they
   /// read exactly as before.
   String _movementNote(StockMovementDto sm) {
-    final reason = (sm.reason ?? '').trim();
+    final reason = _reasonText((sm.reason ?? '').trim());
     final ref = (sm.ref ?? '').trim();
     if (ref.isEmpty) return reason;
     return reason.isEmpty ? ref : '$reason · $ref';
@@ -191,7 +248,6 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
           art: p?.art ?? 'box',
           tone: p?.tone ?? 'gold',
           inQty: 0,
-          soldQty: 0,
           shelf: p?.stock ?? 0,
         );
       }
@@ -217,7 +273,6 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
         item.packs[key] = _StockPack(
           label: key,
           inQty: 0,
-          soldQty: 0,
           shelf: pv?.stock,
         );
       }
@@ -241,8 +296,8 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
         if (m.qty >= 0 || localDayKey(m.at) != _day) continue;
         final p = state.productById(m.productId);
         final item = ensureItem(m.productId, p, m.productName);
-        item.soldQty += -m.qty;
-        ensurePack(item, m.variantLabel, m.variantIndex, p).soldQty += -m.qty;
+        item.outs.add(_outOf(m.reason), -m.qty);
+        ensurePack(item, m.variantLabel, m.variantIndex, p).outs.add(_outOf(m.reason), -m.qty);
       }
     } else {
       for (final o in state.orders) {
@@ -253,8 +308,8 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
               ? state.orderItemVariantIndex(p, it)
               : it.variantIndex;
           final item = ensureItem(it.productId, p, it.name);
-          item.soldQty += it.qty;
-          ensurePack(item, it.unit, vi, p).soldQty += it.qty;
+          item.outs.add(_Out.sold, it.qty);
+          ensurePack(item, it.unit, vi, p).outs.add(_Out.sold, it.qty);
         }
       }
     }
@@ -267,16 +322,16 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
 
     final rows = items.values.toList();
     final moved = rows
-        .where((item) => item.inQty > 0 || item.soldQty > 0)
+        .where((item) => item.inQty > 0 || item.outs.total > 0)
         .toList()
       ..sort((a, b) {
         final cmp =
-            (b.inQty + b.soldQty).compareTo(a.inQty + a.soldQty);
+            (b.inQty + b.outs.total).compareTo(a.inQty + a.outs.total);
         if (cmp != 0) return cmp;
         return a.name.compareTo(b.name);
       });
     final idle = rows
-        .where((item) => item.inQty == 0 && item.soldQty == 0)
+        .where((item) => item.inQty == 0 && item.outs.total == 0)
         .toList()
       ..sort((a, b) => a.name.compareTo(b.name));
 
@@ -284,7 +339,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
     return _StockDayData(
       rows: allRows,
       inTotal: moved.fold<int>(0, (sum, i) => sum + i.inQty),
-      soldTotal: moved.fold<int>(0, (sum, i) => sum + i.soldQty),
+      outs: {for (final o in _Out.values) o: moved.fold<int>(0, (sum, i) => sum + i.outs[o])},
       shelfTotal:
           state.products.fold<int>(0, (sum, p) => sum + p.stock),
       movedCount: moved.length,
@@ -316,6 +371,14 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
     });
   }
 
+  static _Outs _outsOf(Iterable<Map<String, dynamic>> rows) {
+    final o = _Outs();
+    for (final s in rows) {
+      o.add(s['out'] as _Out? ?? _Out.sold, s['qty'] as int);
+    }
+    return o;
+  }
+
   void _openItemSheet(AppState state, String id, String day) {
     final p = state.productById(id);
     if (p == null) return;
@@ -338,7 +401,8 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
           'qty': -m.qty,
           'label': m.variantLabel,
           'variantIndex': m.variantIndex,
-          'note': m.note.isNotEmpty ? m.note : 'Sold',
+          'out': _outOf(m.reason),
+          'note': '${_timeLabel(m.at)} · ${m.note.isNotEmpty ? m.note : gt('Sold')}',
         });
       }
     } else {
@@ -362,7 +426,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
     }
 
     final inQty = moves.fold<int>(0, (sum, m) => sum + m.qty);
-    final soldQty = sales.fold<int>(0, (sum, s) => sum + s['qty'] as int);
+    final outs = _outsOf(sales);
 
     final packs = <_StockPack>[];
     for (var i = 0; i < p.variants.length; i++) {
@@ -389,8 +453,8 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
       packs.add(_StockPack(
         label: v.label,
         inQty: packMoves.fold<int>(0, (sum, m) => sum + m.qty),
-        soldQty: packSales.fold<int>(0, (sum, s) => sum + s['qty'] as int),
         shelf: state.variantStock(p, i),
+        outs: _outsOf(packSales),
       ));
     }
 
@@ -405,7 +469,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
         moves: moves,
         sales: sales,
         inQty: inQty,
-        soldQty: soldQty,
+        outs: outs,
         packs: packs,
       ),
     );
@@ -428,7 +492,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
               children: [
                 AdminHead(
                   title: gt('Stock movement'),
-                  sub: gt('Purchases vs sold · item wise'),
+                  sub: gt('Stock in, sold, destroyed and returned · item wise'),
                   bell: false,
                   onBack: () => go('/admin/reports'),
                 ),
@@ -539,17 +603,30 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
                                 bg: AppColors.redTint,
                                 label: gt('Sold'),
                                 value:
-                                    '${data.soldTotal > 0 ? '−' : ''}${data.soldTotal}',
+                                    '${data.outs[_Out.sold]! > 0 ? '−' : ''}${data.outs[_Out.sold]}',
                                 deltaHint: gt('units in orders'),
                               ),
+                              for (final (o, icon, hint) in const [
+                                (_Out.destroyed, 'trash', 'not sold'),
+                                (_Out.supplier, 'refresh', 'sent back'),
+                                (_Out.other, 'filter', 'by counting'),
+                              ])
+                                KpiCard(
+                                  icon: icon,
+                                  tint: AppColors.goldInk,
+                                  bg: AppColors.goldTint,
+                                  label: gt(_outLabels[o]!),
+                                  value: '${data.outs[o]! > 0 ? '−' : ''}${data.outs[o]}',
+                                  deltaHint: gt(hint),
+                                ),
                               KpiCard(
                                 icon: 'chart',
                                 tint: AppColors.goldInk,
                                 bg: AppColors.goldTint,
                                 label: gt('Net movement'),
                                 value:
-                                    '${data.inTotal - data.soldTotal > 0 ? '+' : ''}${data.inTotal - data.soldTotal}',
-                                deltaHint: gt('in minus sold'),
+                                    '${data.net > 0 ? '+' : ''}${data.net}',
+                                deltaHint: gt('in minus out'),
                               ),
                               KpiCard(
                                 icon: 'box',
@@ -564,12 +641,18 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
 
                             // Table
                             TableCard(
-                              header: const TableHeadRow(
+                              header: TableHeadRow(
                                 [
-                                  TableCol('Item', 2),
-                                  TableCol('In', 1, align: TextAlign.right),
-                                  TableCol('Sold', 1, align: TextAlign.right),
-                                  TableCol('Shelf', 1, align: TextAlign.right),
+                                  // the wide columns do not fit on a phone: there they are in the grey line
+                                  const TableCol('Item', 2),
+                                  const TableCol('In', 1, align: TextAlign.right),
+                                  const TableCol('Sold', 1, align: TextAlign.right),
+                                  if (_wide(context)) ...const [
+                                    TableCol('Destroyed', 1, align: TextAlign.right),
+                                    TableCol('To supplier', 1, align: TextAlign.right),
+                                    TableCol('Count', 1, align: TextAlign.right),
+                                  ],
+                                  const TableCol('Shelf', 1, align: TextAlign.right),
                                 ],
                                 leading: 44,
                               ),
@@ -665,7 +748,7 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
                             ),
                             const SizedBox(height: 8),
                             const Hint(
-                              'Tap an item to review each receipt and sold order pack by pack. Sold uses non-cancelled orders placed that day; direct pack edits are not counted as purchases.',
+                              'Tap an item to see every entry. Sold is only bills and orders. Destroyed is damaged, expired, stolen or used stock. Goods sent back to a supplier and stock counts are shown apart.',
                             ),
                             const SizedBox(height: 8),
                             if (_maybeIncomplete(state)) ...[
@@ -713,6 +796,9 @@ class _AdminStockReportScreenState extends State<AdminStockReportScreen> {
   }
 }
 
+/// Whether the table has room for all columns.
+bool _wide(BuildContext context) => MediaQuery.sizeOf(context).width >= 1000;
+
 /// Day metadata.
 class _StockDayMeta {
   final String key;
@@ -749,17 +835,19 @@ final List<String> _months = [
 class _StockDayData {
   final List<_StockItem> rows;
   final int inTotal;
-  final int soldTotal;
+  final Map<_Out, int> outs;
   final int shelfTotal;
   final int movedCount;
 
   const _StockDayData({
     required this.rows,
     required this.inTotal,
-    required this.soldTotal,
+    required this.outs,
     required this.shelfTotal,
     required this.movedCount,
   });
+
+  int get net => inTotal - outs.values.fold(0, (a, b) => a + b);
 }
 
 /// One product's movement on a day.
@@ -770,7 +858,7 @@ class _StockItem {
   final String art;
   final String tone;
   int inQty;
-  int soldQty;
+  final outs = _Outs();
   int shelf;
   final Map<String, _StockPack> packs = {};
 
@@ -781,7 +869,6 @@ class _StockItem {
     required this.art,
     required this.tone,
     required this.inQty,
-    required this.soldQty,
     required this.shelf,
   });
 }
@@ -790,15 +877,15 @@ class _StockItem {
 class _StockPack {
   final String label;
   int inQty;
-  int soldQty;
+  final _Outs outs;
   final int? shelf;
 
   _StockPack({
     required this.label,
     required this.inQty,
-    required this.soldQty,
     this.shelf,
-  });
+    _Outs? outs,
+  }) : outs = outs ?? _Outs();
 }
 
 /// Report tab row (Sales / Stock movement).
@@ -1048,11 +1135,12 @@ class _StockRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final packText = item.packs.values
-        .where((p) => p.inQty > 0 || p.soldQty > 0)
+        .where((p) => p.inQty > 0 || p.outs.total > 0)
         .map((p) {
           final flow = <String>[];
           if (p.inQty > 0) flow.add('+${p.inQty}');
-          if (p.soldQty > 0) flow.add('−${p.soldQty}');
+          if (p.outs[_Out.sold] > 0) flow.add('−${p.outs[_Out.sold]}');
+          if (!_wide(context) && p.outs.notSold.isNotEmpty) flow.add(p.outs.notSold);
           return '${p.label} ${flow.join(' ')}';
         })
         .join(' · ');
@@ -1098,7 +1186,7 @@ class _StockRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   sub,
-                  maxLines: 1,
+                  maxLines: _wide(context) ? 1 : 3,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontFamily: AppTheme.uiFont,
@@ -1118,10 +1206,18 @@ class _StockRow extends StatelessWidget {
           ),
           Expanded(
             child: _NumCell(
-              value: item.soldQty > 0 ? '−${item.soldQty}' : '—',
+              value: item.outs[_Out.sold] > 0 ? '−${item.outs[_Out.sold]}' : '—',
               color: AppColors.red,
             ),
           ),
+          if (_wide(context))
+            for (final o in _Out.values.skip(1))
+              Expanded(
+                child: _NumCell(
+                  value: item.outs[o] > 0 ? '−${item.outs[o]}' : '—',
+                  color: AppColors.goldInk,
+                ),
+              ),
           Expanded(
             child: _NumCell(
               value: item.shelf > 0 ? '${item.shelf}' : '—',
@@ -1214,7 +1310,7 @@ class _StockItemSheet extends StatelessWidget {
   final List<StockMove> moves;
   final List<Map<String, dynamic>> sales;
   final int inQty;
-  final int soldQty;
+  final _Outs outs;
   final List<_StockPack> packs;
 
   const _StockItemSheet({
@@ -1224,14 +1320,16 @@ class _StockItemSheet extends StatelessWidget {
     required this.moves,
     required this.sales,
     required this.inQty,
-    required this.soldQty,
+    required this.outs,
     required this.packs,
   });
 
   @override
   Widget build(BuildContext context) {
     final moveWord = moves.length == 1 ? 'receipt' : 'receipts';
-    final saleWord = sales.length == 1 ? 'order line' : 'order lines';
+    List<Map<String, dynamic>> rowsOf(_Out o) => [for (final s in sales) if ((s['out'] ?? _Out.sold) == o) s];
+    final sold = rowsOf(_Out.sold);
+    final saleWord = sold.length == 1 ? 'order line' : 'order lines';
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
@@ -1257,7 +1355,7 @@ class _StockItemSheet extends StatelessWidget {
                   tint: AppColors.red,
                   bg: AppColors.redTint,
                   label: gt('Sold'),
-                  value: '${soldQty > 0 ? '−' : ''}$soldQty',
+                  value: '${outs[_Out.sold] > 0 ? '−' : ''}${outs[_Out.sold]}',
                   sub: gt('units in orders'),
                 ),
               ),
@@ -1273,6 +1371,11 @@ class _StockItemSheet extends StatelessWidget {
               ),
             ],
           ),
+          if (outs.notSold.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(outs.notSold,
+                style: const TextStyle(fontFamily: AppTheme.uiFont, fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.goldInk)),
+          ],
           const SizedBox(height: 14),
 
           // Stock in section
@@ -1297,21 +1400,21 @@ class _StockItemSheet extends StatelessWidget {
           const SizedBox(height: 12),
 
           // Sold section
-          _SectionHead('Sold', '${sales.length} $saleWord'),
+          _SectionHead('Sold', '${sold.length} $saleWord'),
           _card(
-            child: sales.isEmpty
+            child: sold.isEmpty
                 ? _EmptyLine(
                     title: gt('No orders for this item on this day.'),
                     copy: '')
                 : Column(
                     children: List.generate(
-                      sales.length,
+                      sold.length,
                       (i) => _SaleRow(
-                        sale: sales[i],
+                        sale: sold[i],
                         product: product,
-                        divider: i < sales.length - 1,
+                        divider: i < sold.length - 1,
                         onTap: () {
-                          final o = sales[i]['order'] as Order?;
+                          final o = sold[i]['order'] as Order?;
                           if (o == null) return; // server row: no order link
                           Navigator.of(context).maybePop();
                           go('/admin/order/${o.number}');
@@ -1320,6 +1423,18 @@ class _StockItemSheet extends StatelessWidget {
                     ),
                   ),
           ),
+
+          for (final o in _Out.values.skip(1))
+            if (outs[o] > 0) ...[
+              const SizedBox(height: 12),
+              _SectionHead(gt(_outLabels[o]!), '−${outs[o]}'),
+              _card(
+                child: Column(children: [
+                  for (final (i, s) in rowsOf(o).indexed)
+                    _SaleRow(sale: s, product: product, divider: i < rowsOf(o).length - 1, onTap: () {}),
+                ]),
+              ),
+            ],
 
           const SizedBox(height: 12),
 
@@ -1339,7 +1454,7 @@ class _StockItemSheet extends StatelessWidget {
 
           const SizedBox(height: 14),
           const Hint(
-            'Sales count every non-cancelled order placed on this day. Stock in only includes supplier receipts, new packs and product opening stock.',
+            'Sold counts bills and online orders. Damaged or expired stock, goods sent back to a supplier and stock counts are listed apart and are not sales.',
           ),
           const SizedBox(height: 14),
           AppButton(
@@ -1608,7 +1723,7 @@ class _SaleRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Center(
-                child: AppIcon('cart', size: 15, color: AppColors.red),
+                child: AppIcon((sale['out'] ?? _Out.sold) == _Out.sold ? 'cart' : 'trash', size: 15, color: AppColors.red),
               ),
             ),
             const SizedBox(width: 10),
@@ -1681,7 +1796,7 @@ class _PackRow extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'In +${pack.inQty} · Sold −${pack.soldQty}',
+                  '${gt('In')} +${pack.inQty} · ${gt('Sold')} −${pack.outs[_Out.sold]}${pack.outs.notSold.isEmpty ? '' : ' · ${pack.outs.notSold}'}',
                   style: const TextStyle(
                     fontFamily: AppTheme.uiFont,
                     fontSize: 11,

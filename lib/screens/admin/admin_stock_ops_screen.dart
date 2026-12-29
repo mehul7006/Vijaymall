@@ -12,6 +12,7 @@ import '../../data/api/dto.dart';
 import '../../data/api/purchase_dto.dart';
 import '../../data/purchase_store.dart';
 import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
@@ -22,6 +23,7 @@ import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
 import '../../widgets/toast.dart';
+import 'admin_stock_remove.dart';
 
 String _rs(int paise) {
   final a = paise.abs();
@@ -65,14 +67,34 @@ class _Line {
 /// (`#/admin/purchases?new=1`); suppliers come from `/admin/suppliers`.
 /// ADMIN only on the server.
 class AdminStockOpsScreen extends StatefulWidget {
-  const AdminStockOpsScreen({super.key});
+  /// `tab=receive|count|remove|history`; for remove also `variant` and `lot`.
+  final Map<String, String> query;
+  const AdminStockOpsScreen({super.key, this.query = const {}});
 
   @override
   State<AdminStockOpsScreen> createState() => _AdminStockOpsScreenState();
 }
 
 class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
-  String _tab = 'receive';
+  late String _tab = _tabOf(widget.query);
+
+  static String _tabOf(Map<String, String> q) =>
+      const ['receive', 'count', 'remove', 'history'].contains(q['tab']) ? q['tab']! : 'receive';
+
+  @override
+  void initState() {
+    super.initState();
+    if (_tab == 'history') _loadHistory();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminStockOpsScreen old) {
+    super.didUpdateWidget(old);
+    if ('${old.query}' != '${widget.query}') {
+      _tab = _tabOf(widget.query);
+      if (_tab == 'history') _loadHistory();
+    }
+  }
 
   final _find = TextEditingController();
   final List<_Line> _lines = [];
@@ -388,7 +410,8 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Hint('Enter what is on the shelf. Stock is set to these '
-                'figures and the difference is saved as shrinkage. Count '
+                'figures and the difference is saved as shrinkage. For broken or '
+                'expired goods use the Damaged / expired tab. Count '
                 'outside trading hours: sales during a count skew the result.'),
             const SizedBox(height: 10),
             AppField(label: 'Note (optional)', controller: _note),
@@ -539,6 +562,7 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    StateScope.of(context); // so the texts follow the language switch
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
@@ -546,9 +570,9 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
           children: [
             Column(
               children: [
-                const AdminHead(
-                  title: 'Stock in & count',
-                  sub: 'Supplier deliveries and physical stock counts',
+                AdminHead(
+                  title: gt('Stock in, count, damaged and expired'),
+                  sub: gt('Supplier deliveries, stock counts and removing bad stock'),
                   bell: false,
                 ),
                 ScreenScroll(
@@ -556,10 +580,11 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Segmented(
-                        options: const [
-                          SegmentOption('receive', 'Receive'),
-                          SegmentOption('count', 'Count'),
-                          SegmentOption('history', 'Deliveries'),
+                        options: [
+                          SegmentOption('receive', gt('Receive')),
+                          SegmentOption('count', gt('Count')),
+                          SegmentOption('remove', gt(MediaQuery.sizeOf(context).width < 600 ? 'Damaged' : 'Damaged / expired')),
+                          SegmentOption('history', gt('Deliveries')),
                         ],
                         value: _tab,
                         onChanged: (v) {
@@ -577,6 +602,11 @@ class _AdminStockOpsScreenState extends State<AdminStockOpsScreen> {
                         _receiveTab()
                       else if (_tab == 'count')
                         _countTab()
+                      else if (_tab == 'remove')
+                        StockRemoveTab(
+                            key: ValueKey('${widget.query}'),
+                            variantId: widget.query['variant'],
+                            lotId: widget.query['lot'])
                       else
                         _historyTab(),
                     ],

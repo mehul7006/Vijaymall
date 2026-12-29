@@ -656,6 +656,7 @@ String _modeLabel(String m) => switch (m) {
       'UPI' => 'UPI',
       'CARD' => gt('Card'),
       'CREDIT' => gt('Credit (udhar)'),
+      'ADVANCE' => gt('Paid from advance'),
       'COD' => gt('Cash on delivery'),
       'ONLINE' => gt('Paid online'),
       _ => m,

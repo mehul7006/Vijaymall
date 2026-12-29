@@ -15,6 +15,7 @@ import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/toast.dart';
 import '../../state/gu_strings.dart';
 import 'admin_product_group_sheet.dart';
@@ -209,6 +210,15 @@ class _InventoryBodyState extends State<_InventoryBody> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      ReportDownloadButtons(
+                          path: '/admin/products/export',
+                          query: {
+                            if (_stock != 'all') 'show': _stock,
+                            if (_cat != 'all') 'categoryId': _cat,
+                            if (_query.trim().isNotEmpty) 'q': _query.trim(),
+                          },
+                          fileName: 'INVENTORY'),
                       const SizedBox(height: 12),
                       ResultSummary(
                         '${list.length} of ${state.products.length} products',
@@ -407,7 +417,7 @@ class _ProductRow extends StatelessWidget {
               ),
               const SizedBox(width: 4),
             ],
-            IconBtn(
+            if (state.can('PRODUCT_DELETE')) IconBtn(
               'trash',
               size: 34,
               iconSize: 15,
@@ -549,7 +559,7 @@ class _InventoryList extends StatelessWidget {
                       onTap: () => _editGroup(context, state, p)),
                   const SizedBox(width: 4),
                 ],
-                IconBtn('trash',
+                if (state.can('PRODUCT_DELETE')) IconBtn('trash',
                     size: 34,
                     iconSize: 15,
                     onTap: () => _confirmDeleteProduct(context, state, p)),

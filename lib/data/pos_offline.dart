@@ -379,6 +379,12 @@ class PosOffline extends ChangeNotifier {
     final c = code.trim().replaceFirst(RegExp(r'^\][A-Za-z][0-9](?=.)'), '');
     if (c.isEmpty) return const LocalScan();
     final same = _sameCode(c);
+    // 0. The label of one purchase: billed at the price printed on it.
+    for (final p in products) {
+      for (final l in p.lotCodes) {
+        if (_sameCode(l.code) == same) return LocalScan(product: p, qty: 1, lot: l);
+      }
+    }
     // 1. A registered pack barcode wins (also one that starts with the prefix).
     for (final p in products) {
       if (p.barcodes.any((b) => _sameCode(b) == same)) {
@@ -463,6 +469,14 @@ class PosOffline extends ChangeNotifier {
         continue;
       }
       if (qty <= 0) continue;
+      final batch = it['batchCode']?.toString();
+      final own = batch == null
+          ? null
+          : p.lotCodes.where((l) => _sameCode(l.code) == _sameCode(batch)).firstOrNull;
+      if (own != null) {
+        segs.add(_Seg(p, qty, own.pricePaise, batch));
+        continue;
+      }
       final nxt = p.lot?.nextPriceChange;
       if (p.soldBy != 'WEIGHT' &&
           nxt != null &&
@@ -510,6 +524,7 @@ class PosOffline extends ChangeNotifier {
         discountPaise: share[i],
         netPaise: n,
         gstPercent: g,
+        batchCode: s.batchCode,
       ));
       rung.add({
         'productId': s.p.productId,
@@ -519,6 +534,7 @@ class PosOffline extends ChangeNotifier {
         'discountPaise': 0,
         'name': _label(s.p),
         'linePaise': lines[i],
+        if (s.batchCode != null) 'batchCode': s.batchCode,
       });
     }
     var total = net;
@@ -1057,7 +1073,8 @@ class PosOffline extends ChangeNotifier {
 }
 
 class _Seg {
-  _Seg(this.p, this.qty, this.price);
+  _Seg(this.p, this.qty, this.price, [this.batchCode]);
+  final String? batchCode;
   final PosProductDto p;
   final int qty;
   final int price;
@@ -1065,7 +1082,10 @@ class _Seg {
 
 /// What [PosOffline.scanLocal] found.
 class LocalScan {
-  const LocalScan({this.product, this.qty = 1, this.error, this.askWeight = false});
+  const LocalScan({this.product, this.qty = 1, this.error, this.askWeight = false, this.lot});
+
+  /// The label of one purchase was scanned: billed at its own price.
+  final LotCodeDto? lot;
   final PosProductDto? product;
   final int qty;
   final String? error;

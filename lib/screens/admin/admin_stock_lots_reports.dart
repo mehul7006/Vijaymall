@@ -122,7 +122,7 @@ class _LotsExpiringTabState extends State<LotsExpiringTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ReportDownloadButtons(
+              if (StateScope.of(context).can('STOCK_REPORT')) ReportDownloadButtons(
                   path: '/admin/stock/expiring/export',
                   query: {if (_days != null) 'days': '$_days'},
                   fileName: 'EXPIRING_STOCK'),

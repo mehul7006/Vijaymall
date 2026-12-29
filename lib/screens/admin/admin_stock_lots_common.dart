@@ -16,6 +16,7 @@ import '../../widgets/fields.dart';
 import '../../widgets/panels.dart' show Hint;
 import '../../widgets/sheet.dart';
 import '../../widgets/toast.dart';
+import 'typed_date_field.dart';
 
 // ---------------------------------------------------------------------------
 // Money, dates, quantities
@@ -308,7 +309,7 @@ class LotCard extends StatelessWidget {
               LotsKv('Received', unit.signed(lot.qtyReceived)),
               LotsKv('Left', unit.qty(lot.qtyRemaining),
                   color: lot.qtyRemaining == 0 ? AppColors.ink3 : null),
-              LotsKv('Sold', unit.qty(lot.qtySold)),
+              LotsKv('Sold or removed', unit.qty(lot.qtySold)),
               LotsKv('Unit cost',
                   lot.costKnown ? lCost(lot.unitCost) : gt('Cost unknown'),
                   color: lot.costKnown ? null : AppColors.red),
@@ -319,7 +320,7 @@ class LotCard extends StatelessWidget {
                   lot.pricePaise == null
                       ? gt('Variant price')
                       : lRs(lot.pricePaise!)),
-              LotsKv('Batch', lot.batchNo.isEmpty ? '-' : lot.batchNo),
+              LotsKv('Batch', lot.batchNo.isEmpty ? gt('not entered') : lot.batchNo),
               LotsKv(
                   'Expiry',
                   lot.expiryDate == null
@@ -340,6 +341,16 @@ class LotCard extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
+                AppButton('Batch no. and expiry',
+                    size: BtnSize.sm,
+                    variant: BtnVariant.secondary,
+                    onTap: () async {
+                      if (await editLotBatch(context, lotId: lot.id, name: lot.productName, batchNo: lot.batchNo, expiryDate: lot.expiryDate)) onChanged();
+                    }),
+                AppButton('Remove some',
+                    size: BtnSize.sm,
+                    variant: BtnVariant.dangerSoft,
+                    onTap: () => go('/admin/stock-ops?tab=remove&variant=${lot.productId}&lot=${lot.id}')),
                 AppButton('Set price',
                     size: BtnSize.sm,
                     variant: BtnVariant.secondary,
@@ -377,6 +388,58 @@ int? _rsToPaise(String text) {
 String _paiseText(int? paise) {
   if (paise == null) return '';
   return paise % 100 == 0 ? '${paise ~/ 100}' : (paise / 100).toStringAsFixed(2);
+}
+
+/// `PUT /admin/stock/lots/{id}/batch`: adds or corrects the batch number and
+/// expiry date of stock already bought. Returns true when saved.
+Future<bool> editLotBatch(BuildContext context,
+    {required String lotId, required String name, required String batchNo, String? expiryDate}) async {
+  final batch = TextEditingController(text: batchNo);
+  var expiry = expiryDate;
+  var busy = false, saved = false;
+  String? err;
+  await showAppSheet<void>(
+    context: context,
+    title: gt('Batch no. and expiry'),
+    sub: name,
+    builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+      Future<void> save() async {
+        set(() {
+          busy = true;
+          err = null;
+        });
+        try {
+          await LotsApi.instance.setBatch(lotId, batchNo: batch.text, expiryDate: expiry);
+          showToast(gt('Batch saved'));
+          saved = true;
+          if (ctx.mounted) Navigator.of(ctx).pop();
+        } catch (e) {
+          set(() {
+            busy = false;
+            err = lotsError(e);
+          });
+        }
+      }
+
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        AppField(label: 'Batch no.', controller: batch, maxLength: 40),
+        const SizedBox(height: 10),
+        TypedDateField(
+            label: gt('Expiry date'),
+            value: expiry,
+            last: DateTime(DateTime.now().year + 10),
+            onChanged: (v) => expiry = v),
+        const SizedBox(height: 8),
+        Hint(gt('Also corrected on the purchase bill and in the reports. Barcode stickers already printed keep the old text.')),
+        if (err != null) LotsNote(err!, error: true),
+        const SizedBox(height: 14),
+        AppButton('Save', block: true, loading: busy, onTap: busy ? null : save),
+        const SizedBox(height: 8),
+      ]);
+    }),
+  );
+  batch.dispose();
+  return saved;
 }
 
 /// `PUT /admin/stock/lots/{id}/price`: sets or clears this lot's own selling
@@ -446,7 +509,7 @@ Future<bool> editLotPrice(BuildContext context, LotRow lot) async {
               maxLength: 10,
               error: mrpErr),
           const SizedBox(height: 8),
-          Hint(gt('Used only when "Lot priced" is on for this product: the till and the online shop sell this lot at this price, oldest lot first. Leave blank to use the product price.')),
+          Hint(gt('The barcode printed for this lot bills this price at the till. Leave blank to use the product price.')),
           if (err != null) LotsNote(err!, error: true),
           const SizedBox(height: 14),
           AppButton('Save lot price',

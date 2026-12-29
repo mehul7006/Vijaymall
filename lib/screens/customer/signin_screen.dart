@@ -305,7 +305,7 @@ class _SigninFormState extends State<_SigninForm> {
     }
     if (state.isBackendStaff) {
       Nav.instance.returnTo = null;
-      return '/admin/orders';
+      return state.staffHome;
     }
     if (state.needsProfileSetup) {
       Nav.instance.returnTo = null;

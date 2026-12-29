@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/api/purchase_dto.dart';
 import '../../data/purchase_store.dart';
 import '../../nav/nav.dart';
+import '../../provider/state_scope.dart';
 import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
@@ -13,6 +14,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import 'admin_purchases_common.dart';
 import 'admin_purchases_detail.dart';
 import 'admin_purchases_form.dart';
@@ -62,6 +64,8 @@ class _PurchasesHubState extends State<_PurchasesHub> {
 
   @override
   Widget build(BuildContext context) {
+    final admin = StateScope.of(context).can('REPORTS');
+    if (!admin && _tab == 'reports') _tab = 'purchases';
     return PurchasePage(
       title: gt('Purchases'),
       sub: gt('Suppliers, purchase bills with GST, payments and returns'),
@@ -73,7 +77,7 @@ class _PurchasesHubState extends State<_PurchasesHub> {
             ('returns', 'Returns'),
             ('reports', 'Reports'),
           ])
-            Padding(
+            if (admin || t.$1 != 'reports') Padding(
               padding: const EdgeInsets.only(right: 8),
               child: AppChip(t.$2,
                   selected: _tab == t.$1, onTap: () => setState(() => _tab = t.$1)),
@@ -302,6 +306,16 @@ class _PurchaseListState extends State<_PurchaseList> {
           }),
         ],
       ]),
+      const SizedBox(height: 12),
+      ReportDownloadButtons(
+          path: '/admin/purchases/export',
+          query: {
+            if (_status == 'OVERDUE') 'overdue': 'true' else if (_status.isNotEmpty) 'paymentStatus': _status,
+            if (_q.text.trim().isNotEmpty) 'supplier': _q.text.trim(),
+            if (_from != null) 'from': _from!,
+            if (_to != null) 'to': _to!,
+          },
+          fileName: 'PURCHASES'),
       const SizedBox(height: 12),
       if (_loading)
         const SkeletonRows(rows: 4)

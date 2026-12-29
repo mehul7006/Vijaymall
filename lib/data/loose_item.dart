@@ -46,3 +46,9 @@ bool looksLoose(String name, String category) {
       RegExp('(છૂટ|છુટ|ખુલ્લ)').hasMatch(n);
   return loose && (c.contains('grocer') || c.contains('kirana') || c.contains('કરિયાણ'));
 }
+
+/// How many items a bill holds: every piece counts (2 KitKat = 2) and every
+/// weighed pack counts once whatever it weighs (500 g and 200 g = 2, one
+/// 100 kg bag = 1).
+int billCount(Iterable<({int qty, bool weighed})> lines) =>
+    lines.fold(0, (n, l) => n + (l.weighed ? 1 : l.qty));

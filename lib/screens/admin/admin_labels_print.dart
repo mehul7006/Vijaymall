@@ -5,6 +5,8 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
 import '../../data/api/api_exception.dart';
 import '../../data/api/label_dto.dart';
+import '../../data/api/lots_api.dart';
+import '../../data/api/lots_dto.dart';
 import '../../data/desktop_bridge.dart';
 import '../../data/label_store.dart';
 import '../../data/printing.dart';
@@ -17,6 +19,8 @@ import '../../state/gu_strings.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/admin_kit.dart';
 import '../../widgets/buttons.dart';
+import '../../widgets/sheet.dart';
+import 'admin_stock_lots_common.dart' show lCost, lDate, lRs;
 import '../../widgets/controls.dart';
 import '../../widgets/fields.dart';
 import '../../widgets/panels.dart';
@@ -32,7 +36,8 @@ class _Pick {
   final String name;
   final String pack;
   final int stock;
-  const _Pick(this.id, this.name, this.pack, this.stock);
+  final int pricePaise;
+  const _Pick(this.id, this.name, this.pack, this.stock, this.pricePaise);
   String get full => pack.isEmpty ? name : '$name $pack';
 }
 
@@ -133,7 +138,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         final id = v.backendId;
         if (id == null) continue;
         out.add(_Pick(id, p.name, p.variants.length > 1 ? v.label : v.label,
-            v.stock));
+            v.stock, (v.price * 100).round()));
       }
     }
     return out;
@@ -141,22 +146,117 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
 
   void _seed(BuildContext context) {
     if (_seeded) return;
-    _seeded = true;
     final id = widget.variantId;
     if (id == null || id.isEmpty) return;
     for (final p in _allPicks(context)) {
+      // right after a page refresh the products are not there yet
       if (p.id == id) {
-        _add(p);
+        _seeded = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _choosePrice(p));
         return;
       }
     }
   }
 
-  void _add(_Pick p) {
-    if (_items.any((i) => i.variantId == p.id)) return;
-    _items.add(LabelPrintItem(p.id, p.full, stock: p.stock));
-    _copyText[p.id] = '1';
-    _result = null;
+  /// Adds [p]: when its stock was bought at more than one price (or the price
+  /// in Inventory differs), the admin first picks the purchase to print for.
+  Future<void> _choosePrice(_Pick p) async {
+    if (_choosing) return;
+    setState(() => _choosing = true);
+    var lots = const <LotRow>[];
+    try {
+      lots = (await LotsApi.instance.lots(p.id, onlyOpen: true, size: 50)).items;
+    } catch (e) {
+      if (mounted) {
+        setState(() => _choosing = false);
+        showToast(labelError(e), 'error');
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _choosing = false);
+    int priceOf(LotRow l) => l.pricePaise ?? p.pricePaise;
+    if (lots.isEmpty) {
+      _addItem(p, null, null);
+      return;
+    }
+    if (lots.length == 1 && priceOf(lots.first) == p.pricePaise) {
+      _addItem(p, lots.first, priceOf(lots.first));
+      return;
+    }
+    final pick = await showAppSheet<(LotRow?,)>(
+      context: context,
+      title: p.full,
+      sub: gt('Choose the price to print. Scanning that barcode bills this price.'),
+      builder: (ctx) => ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
+        children: [
+          for (final l in lots)
+            _priceRow(ctx, l,
+                added: _items.any((i) => i.key == '${p.id}|${l.id}'), price: priceOf(l)),
+          if (lots.every((l) => priceOf(l) != p.pricePaise))
+            _priceRow(ctx, null, added: _items.any((i) => i.key == '${p.id}|'), price: p.pricePaise),
+        ],
+      ),
+    );
+    if (pick == null || !mounted) return;
+    _addItem(p, pick.$1, pick.$1 == null ? p.pricePaise : priceOf(pick.$1!));
+  }
+
+  bool _choosing = false;
+
+  /// One price to choose: selling price, what it was bought for, when, and
+  /// how many are left. [lot] null is the price now in Inventory.
+  Widget _priceRow(BuildContext ctx, LotRow? lot, {required int price, required bool added}) => InkWell(
+        onTap: added ? null : () => Navigator.of(ctx).pop((lot,)),
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+              color: AppColors.bg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.line)),
+          child: Row(children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${gt('Selling price')} ${lRs(price)}', style: labelText(15, FontWeight.w800)),
+                const SizedBox(height: 3),
+                Text(
+                    lot == null
+                        ? gt('The price now in Inventory, with the normal barcode of the item')
+                        : [
+                            '${gt('Purchase price')} ${lot.costKnown ? lCost(lot.unitCost) : gt('not known')}',
+                            if (lot.mrpPaise != null) 'MRP ${lRs(lot.mrpPaise!)}',
+                            if (lot.batchNo.isNotEmpty) '${gt('Batch')} ${lot.batchNo}',
+                            '${gt('Received')} ${lDate(lot.receivedAt)}',
+                          ].join(' · '),
+                    style: labelText(12.5, FontWeight.w600, AppColors.ink2)),
+              ]),
+            ),
+            const SizedBox(width: 8),
+            Text(added ? gt('Added') : lot == null ? '' : '${lot.qtyRemaining} ${gt('in stock')}',
+                style: labelText(12, FontWeight.w700, AppColors.ink3)),
+          ]),
+        ),
+      );
+
+  void _addItem(_Pick p, LotRow? lot, int? price) {
+    final item = LabelPrintItem(p.id, p.full,
+        stock: lot?.qtyRemaining ?? p.stock,
+        lotId: lot?.id,
+        priceText: price == null
+            ? null
+            : [
+                '${gt('Selling price')} ${lRs(price)}',
+                if (lot != null && lot.costKnown) '${gt('Purchase price')} ${lCost(lot.unitCost)}',
+              ].join(' · '));
+    if (_items.any((i) => i.key == item.key)) return;
+    setState(() {
+      _items.add(item);
+      _copyText[item.key] = '1';
+      _result = null;
+    });
     _loadMark(p.id);
   }
 
@@ -201,14 +301,14 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
 
   int _copiesOf(LabelPrintItem i) {
     if (i.fromStock) return i.stock > 500 ? 500 : i.stock;
-    return int.tryParse(_copyText[i.variantId] ?? '') ?? 0;
+    return int.tryParse(_copyText[i.key] ?? '') ?? 0;
   }
 
   String? _copyError(LabelPrintItem i) {
     if (i.fromStock) {
       return i.stock <= 0 ? gt('Stock is 0, nothing to print') : null;
     }
-    return Validators.whole(_copyText[i.variantId],
+    return Validators.whole(_copyText[i.key],
         label: 'Copies', required: true, min: 1, max: 500);
   }
 
@@ -281,6 +381,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         for (final i in _items)
           {
             'variantId': i.variantId,
+            if (i.lotId != null) 'lotId': i.lotId,
             'copies': i.fromStock ? 'fromStock' : _copiesOf(i),
           }
       ],
@@ -353,7 +454,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
         const SizedBox(height: 12),
         _itemsCard(context),
         const SizedBox(height: 12),
-        BarcodeFormatCard(onChanged: () => setState(() => _result = null)),
+        if (StateScope.of(context).adminPagesAllowed) BarcodeFormatCard(onChanged: () => setState(() => _result = null)),
         if (t != null && t.isSheet) ...[
           const SizedBox(height: 12),
           _sheetCard(t),
@@ -442,7 +543,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
                 const SizedBox(height: 14),
               ],
           if (_tpl != null) Hint(_paperHint(_tpl!)),
-          if (_tpl != null && StateScope.of(context).adminPagesAllowed) ...[
+          if (_tpl != null && StateScope.of(context).can('LABEL_DESIGN')) ...[
             const SizedBox(height: 10),
             Text('${gt('Prints')}: ${_printsText(_tpl!)}', style: labelText(12.5, FontWeight.w600, AppColors.ink2)),
             const SizedBox(height: 8),
@@ -525,9 +626,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
     final picks = q.length < 2
         ? const <_Pick>[]
         : _allPicks(context)
-            .where((p) =>
-                p.full.toLowerCase().contains(q) &&
-                !_items.any((i) => i.variantId == p.id))
+            .where((p) => p.full.toLowerCase().contains(q))
             .take(8)
             .toList();
     return CardPanel(
@@ -549,10 +648,10 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
             ),
           for (final p in picks)
             InkWell(
-              onTap: () => setState(() {
-                _add(p);
-                _search = '';
-              }),
+              onTap: () {
+                setState(() => _search = '');
+                _choosePrice(p);
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 9),
                 child: Row(children: [
@@ -592,7 +691,7 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
     final i = _items[n];
     final err = _tried ? _copyError(i) : null;
     final serverErr =
-        _fe['items[$n].copies'] ?? _fe['items[$n].variantId'] ?? _fe['items[$n]'];
+        _fe['items[$n].copies'] ?? _fe['items[$n].lotId'] ?? _fe['items[$n].variantId'] ?? _fe['items[$n]'];
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(10),
@@ -616,11 +715,13 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
               icon: const Icon(Icons.close, size: 18, color: AppColors.ink3),
               onPressed: () => setState(() {
                 _items.removeAt(n);
-                _copyText.remove(i.variantId);
+                _copyText.remove(i.key);
                 _result = null;
               }),
             ),
           ]),
+          if (i.priceText != null)
+            Text(i.priceText!, style: labelText(12.5, FontWeight.w700, AppColors.navy)),
           const SizedBox(height: 6),
           Wrap(
             spacing: 10,
@@ -630,16 +731,16 @@ class _LabelPrintTabState extends State<LabelPrintTab> {
               SizedBox(
                 width: 110,
                 child: AppField(
-                  key: ValueKey('copies-${i.variantId}'),
+                  key: ValueKey('copies-${i.key}'),
                   label: 'Copies',
-                  value: i.fromStock ? '${_copiesOf(i)}' : (_copyText[i.variantId] ?? ''),
+                  value: i.fromStock ? '${_copiesOf(i)}' : (_copyText[i.key] ?? ''),
                   readOnly: i.fromStock,
                   numeric: true,
                   keyboardType: TextInputType.number,
                   maxLength: 3,
                   error: err,
                   onChanged: (v) => setState(() {
-                    _copyText[i.variantId] = v;
+                    _copyText[i.key] = v;
                     _result = null;
                   }),
                 ),

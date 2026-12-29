@@ -23,6 +23,7 @@ import '../data/models.dart';
 import '../data/razorpay_checkout.dart';
 import '../data/seed_data.dart' as seed;
 import '../data/shortcuts.dart';
+import '../nav/staff_pages.dart' show rightForRoute;
 import '../data/store_profile_cache.dart';
 import 'gu_strings.dart';
 
@@ -470,18 +471,63 @@ class AppState extends ChangeNotifier {
   /// True when this session may open `#/admin/*`.
   ///
   /// A live build admits a backend session carrying ADMIN **or** CASHIER
-  /// (counter staff only get the Orders pages — see `_AdminGuard`), so a
+  /// (counter staff only get the pages they have the right for, see [mayOpen]), so a
   /// regular customer never reaches the store's admin data; the offline
   /// prototype keeps using its local [adminSignedIn] flag.
   bool get isAdminAllowed =>
       ApiConfig.isLive ? (isBackendAdmin || isBackendStaff) : adminSignedIn;
 
   /// True when this session may open the **admin-only** pages (dashboard,
-  /// inventory, coupons, reports, settings, staff, POS setup …). CASHIER is
+  /// coupons, reports, settings, staff, POS setup …). CASHIER is
   /// excluded: the backend answers 403 on those for a counter role, and a
   /// page that can only fail does not belong behind their navigation.
   bool get adminPagesAllowed =>
       ApiConfig.isLive ? isBackendAdmin : adminSignedIn;
+
+  /// What the admin ticked for this cashier (`GET /me/staff-rights`); null
+  /// until it is known. The server checks every request itself; this only
+  /// decides which pages and buttons are shown.
+  Set<String>? staffRights;
+  DateTime? _rightsAt;
+
+  /// Whether this person may do what the right [right] stands for.
+  bool can(String right) => adminPagesAllowed || (staffRights?.contains(right) ?? false);
+
+  /// Whether this person may open the admin page [route].
+  bool mayOpen(String route) {
+    if (adminPagesAllowed) return true;
+    final right = rightForRoute(route);
+    return isBackendStaff && right != null && (right.isEmpty || can(right));
+  }
+
+  /// The first page of a staff member: the panel for the admin, else the first
+  /// one of their usual pages they may open.
+  String get staffHome => adminPagesAllowed
+      ? '/admin'
+      : const ['/admin/orders', '/admin/pos', '/admin/purchases', '/admin/inventory', '/admin/accounts', '/admin/expenses']
+          .firstWhere(mayOpen, orElse: () => '/admin/more');
+
+  /// Reads a cashier's rights; [ifOlderThan] skips it when they were just read.
+  Future<void> loadStaffRights({Duration ifOlderThan = Duration.zero}) async {
+    if (!isBackendStaff || isBackendAdmin) return;
+    final at = _rightsAt;
+    if (at != null && DateTime.now().difference(at) < ifOlderThan) return;
+    _rightsAt = DateTime.now();
+    final who = userEmail;
+    try {
+      final j = await Api.instance.client.get('/me/staff-rights') as Map;
+      if (who != userEmail || !isBackendStaff) return;
+      final next = {for (final r in (j['rights'] as List? ?? const [])) '$r'};
+      final before = staffRights;
+      if (before != null && setEquals(before, next)) return;
+      staffRights = next;
+      _changed();
+      // the admin changed something while this person is signed in
+      if (before != null) unawaited(bootstrapCustomer());
+    } catch (_) {
+      _rightsAt = null; // the next page asks again
+    }
+  }
 
   List<CartItem> cartItems = [];
   String cartCoupon = '';
@@ -3977,6 +4023,10 @@ class AppState extends ChangeNotifier {
     signedIn = true;
     isAdmin = u?.isAdmin ?? false;
     adminSignedIn = isAdmin; // admin area requires the backend ADMIN role
+    staffRights = null;
+    _rightsAt = null;
+    // before anything is shown: the menu and the pages depend on it
+    await loadStaffRights();
     // First-time login: a fresh sign-in to a still-bare profile — no name
     // and/or no mobile — means a brand-new customer, routed to `#/setup`
     // once. The flag is memory-only (localStorage stays JWT-only), so a
@@ -4023,22 +4073,30 @@ class AppState extends ChangeNotifier {
       await refreshUnits();
 
       // Products (public rows grouped by pack -> product cards)
-      final packs = <PublicProductDto>[];
-      var page = 0;
-      var total = 1;
-      while (packs.length < total && page < 60) {
-        final p = await Api.instance.catalog.getProducts(page: page, size: 50);
-        packs.addAll(p.items);
-        total = p.hasMore == false ? packs.length : p.total;
-        page++;
-        if (p.items.isEmpty) break;
+      if (isBackendStaff) {
+        // Counter staff work in Inventory: every pack, with its stock.
+        await loadStaffRights(ifOlderThan: const Duration(seconds: 5));
+        await refreshAdminProducts();
+        await refreshAdminCategories();
+      } else {
+        final packs = <PublicProductDto>[];
+        var page = 0;
+        var total = 1;
+        while (packs.length < total && page < 60) {
+          final p = await Api.instance.catalog.getProducts(page: page, size: 50);
+          packs.addAll(p.items);
+          total = p.hasMore == false ? packs.length : p.total;
+          page++;
+          if (p.items.isEmpty) break;
+        }
+        products = productsFromPublic(packs);
+        packIndex = buildPackIndex(products);
       }
-      products = productsFromPublic(packs);
-      packIndex = buildPackIndex(products);
 
       // Offers first: the basket waiting below may already carry a coupon
       // code, and it should price against the real rules immediately.
       await loadPublicOffers();
+      await _loadExtraRights();
 
       // Restore the basket now that products/stock are known. A signed-in
       // session takes the server's copy (it follows the customer across
@@ -4052,6 +4110,7 @@ class AppState extends ChangeNotifier {
       } on ApiException {
         // Hot-sale is decorative; don't fail the whole bootstrap for it.
       }
+      if (isBackendStaff && can('HOT_SALE')) await _refreshBannersQuiet();
 
       // Store card (name / phone / address / promise). The customer screens
       // render `seed.store`, so without this a signed-in customer saw the
@@ -4069,7 +4128,7 @@ class AppState extends ChangeNotifier {
       // same admin list the Orders screen uses (backend opens
       // `/admin/orders/**` to CASHIER too).
       if (isBackendStaff) {
-        await refreshAdminOrders();
+        if (can('ORDERS')) await refreshAdminOrders();
       } else {
         await refreshCustomerOrders();
       }
@@ -5084,6 +5143,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// What the pages behind a cashier's extra rights need in the local model.
+  Future<void> _loadExtraRights() async {
+    if (!isBackendStaff || isBackendAdmin) return;
+    if (can('COUPONS')) coupons = couponsFromDtos(await Api.instance.admin.listCoupons());
+    if (can('COINS')) {
+      coinRules = coinRulesFromDtos(await Api.instance.admin.listCoinRules());
+      coinSettings = coinSettingsFromDto(await Api.instance.admin.getCoinSettings());
+    }
+    if (can('STOCK')) await loadStockMovements();
+  }
+
   /// Load every admin collection from the backend into the local model.
   Future<void> bootstrapAdmin() async {
     if (!backendMode) return;
@@ -5703,6 +5773,11 @@ class AppState extends ChangeNotifier {
   void _startLiveOrders() {
     if (!backendMode || !ApiConfig.isLive) return;
     final staff = isBackendStaff;
+    if (staff && !can('ORDERS')) {
+      _liveOrders?.stop();
+      _liveOrders = null;
+      return;
+    }
     if (_liveOrders != null && _liveOrdersStaff == staff) return;
     _liveOrders?.stop();
     final stream = OrdersStream(Api.instance.client);
@@ -5946,11 +6021,11 @@ class AppState extends ChangeNotifier {
           await refreshStorefrontQuiet();
           await _refreshCategoriesQuiet();
           await loadPublicOffers();
-          if (isBackendAdmin) await _refreshBannersQuiet();
+          if (can('HOT_SALE')) await _refreshBannersQuiet();
           break;
         case 'COUPONS':
           await loadPublicOffers();
-          if (isBackendAdmin) {
+          if (can('COUPONS')) {
             coupons =
                 couponsFromDtos(await Api.instance.admin.listCoupons());
             _changed();

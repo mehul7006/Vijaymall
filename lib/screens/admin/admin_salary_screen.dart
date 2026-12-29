@@ -301,7 +301,11 @@ class _AdminSalaryScreenState extends State<AdminSalaryScreen> {
   Future<void> _load() async {
     try {
       final st = StateScope.read(context);
-      final r = await Future.wait([PayrollApi.instance.list(), PayrollApi.instance.logins(), st.refreshStaff()]);
+      final r = await Future.wait([
+        PayrollApi.instance.list(),
+        // who may sign in is the admin's business
+        if (st.adminPagesAllowed) ...[PayrollApi.instance.logins(), st.refreshStaff()] else Future.value(const <String, String>{}),
+      ]);
       if (mounted) setState(() {
         _data = r[0] as PayrollListing;
         _logins = r[1] as Map<String, String>;
@@ -870,6 +874,8 @@ class _AdminSalaryStaffScreenState extends State<AdminSalaryStaffScreen> {
                         _CounterLoginCard(key: ValueKey(d.staff.id), staff: d.staff),
                         const SizedBox(height: 12),
                         _calendar(),
+                        const SizedBox(height: 12),
+                        ReportDownloadButtons(path: '/admin/payroll/staff/${d.staff.id}/export', fileName: 'SALARY'),
                         const SizedBox(height: 12),
                         _months(d),
                         const SizedBox(height: 12),

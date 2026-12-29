@@ -12,6 +12,7 @@ import '../../widgets/buttons.dart';
 import '../../widgets/chrome.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/panels.dart';
+import '../../widgets/report_download.dart';
 import '../../widgets/toast.dart';
 import 'pos_extras.dart' show showPosBillSheet;
 
@@ -192,6 +193,11 @@ class _AdminWhatsAppBillsScreenState extends State<AdminWhatsAppBillsScreen> {
                           child: Text(gt('Failed messages, and waiting ones that already hit an error.'),
                               style: _t(12, FontWeight.w600, AppColors.ink3)),
                         ),
+                      const SizedBox(height: 10),
+                      ReportDownloadButtons(
+                          path: '/admin/bill-messages/export',
+                          query: {if (_status.isNotEmpty) 'status': _status},
+                          fileName: 'WHATSAPP_BILLS'),
                       const SizedBox(height: 10),
                       if (_items.isNotEmpty && _status != 'SENT')
                         Row(children: [
